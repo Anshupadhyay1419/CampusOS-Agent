@@ -43,12 +43,23 @@ export interface CampusEvidence {
   kind: "report" | "completion";
 }
 
+export interface CampusNotice extends Omit<CampusEvent, "version" | "note"> {
+  id: string;
+  incident_id: string;
+  is_read: boolean;
+}
+
 export const campusPath = (campusId: string) => `/campus/${campusId}`;
 
 export const campusApi = {
   workspaces: () => api.get<CampusAccess[]>("/campus"),
   catalog: (path: string) => api.get<CampusCatalog>(`${path}/catalog`),
   incidents: (path: string, offset: number) => api.get<Incident[]>(`${path}/incidents?offset=${offset}`),
+  incident: (path: string, id: string) => api.get<Incident>(`${path}/incidents/${id}`),
+  notices: (path: string) => api.get<CampusNotice[]>(`${path}/notifications`),
+  markRead: (path: string, id?: string) => api.post<void>(
+    `${path}/notifications/mark-read${id ? `?event_id=${encodeURIComponent(id)}` : ""}`,
+  ),
   submit: (path: string, body: object) => api.post<Incident>(`${path}/incidents`, body),
   events: (path: string) => api.get<CampusEvent[]>(`${path}/events`),
   evidence: (path: string) => api.get<CampusEvidence[]>(`${path}/evidence`),

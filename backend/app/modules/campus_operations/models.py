@@ -174,3 +174,12 @@ class CampusIncidentEvidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
     mime_type: Mapped[str] = mapped_column(String(50))
     checksum: Mapped[str] = mapped_column(String(64))
+
+
+class CampusNoticeReceipt(Base):
+    __tablename__ = "campus_notice_receipts"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(
+        ForeignKey("campus_incident_events.id"), primary_key=True
+    )

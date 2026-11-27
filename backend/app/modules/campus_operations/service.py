@@ -2,7 +2,8 @@ import hashlib
 import json
 from uuid import UUID
 
-from sqlalchemy import Select, and_, select
+from sqlalchemy import Select, and_, literal, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
@@ -11,6 +12,7 @@ from app.modules.campus_operations.models import (
     CampusIncident,
     CampusIncidentEvent,
     CampusMembership,
+    CampusNoticeReceipt,
     CampusSite,
     CampusWorkOrder,
     OperationsDepartment,
@@ -20,6 +22,7 @@ from app.modules.campus_operations.schemas import (
     CampusAccess,
     EventRead,
     IncidentRead,
+    NoticeRead,
     Role,
     SubmitIncident,
     TransitionCommand,
@@ -166,6 +169,63 @@ def list_events(db: Session, member: CampusMembership, incident_id: UUID) -> lis
             .limit(100)
         )
     ]
+
+
+def _notice_ids(member: CampusMembership) -> Select[tuple[UUID]]:
+    allowed = _scoped_records(member).with_only_columns(CampusIncident.id)
+    query = select(CampusIncidentEvent.id).where(
+        CampusIncidentEvent.campus_id == member.campus_id,
+        CampusIncidentEvent.incident_id.in_(allowed),
+    )
+    if member.role == Role.STUDENT:
+        return query.where(
+            or_(
+                CampusIncidentEvent.actor_id != member.user_id,
+                CampusIncidentEvent.action == "submit",
+            )
+        )
+    return query.where(CampusIncidentEvent.actor_id != member.user_id)
+
+
+def list_notices(db: Session, member: CampusMembership) -> list[NoticeRead]:
+    return [
+        NoticeRead(
+            id=event.id,
+            incident_id=event.incident_id,
+            action=event.action,
+            status=event.status,
+            created_at=event.created_at,
+            is_read=receipt is not None,
+        )
+        for event, receipt in db.execute(
+            select(CampusIncidentEvent, CampusNoticeReceipt.event_id)
+            .outerjoin(
+                CampusNoticeReceipt,
+                and_(
+                    CampusNoticeReceipt.event_id == CampusIncidentEvent.id,
+                    CampusNoticeReceipt.user_id == member.user_id,
+                ),
+            )
+            .where(CampusIncidentEvent.id.in_(_notice_ids(member)))
+            .order_by(CampusIncidentEvent.created_at.desc(), CampusIncidentEvent.id.desc())
+            .limit(50)
+        )
+    ]
+
+
+def mark_notices_read(db: Session, member: CampusMembership, event_id: UUID | None) -> None:
+    allowed = _notice_ids(member)
+    if event_id is not None:
+        allowed = allowed.where(CampusIncidentEvent.id == event_id)
+        if db.scalar(allowed) is None:
+            raise NotFoundError("Update not found.")
+    rows = allowed.add_columns(literal(member.user_id))
+    db.execute(
+        insert(CampusNoticeReceipt)
+        .from_select(["event_id", "user_id"], rows)
+        .on_conflict_do_nothing()
+    )
+    db.commit()
 
 
 def _event(

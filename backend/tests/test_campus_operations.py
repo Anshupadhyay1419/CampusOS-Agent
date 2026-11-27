@@ -129,3 +129,41 @@ def test_admin_can_assign_triage_to_active_department_in_same_campus(client, db)
     assert _transition(client, url, 1, "assign", department_id=str(foreign.id)).status_code == 404
     local = client.get(f"{endpoint}/catalog").json()["departments"][0]["id"]
     assert _transition(client, url, 1, "assign", department_id=local).json()["status"] == "assigned"
+
+
+def test_notice_reads_are_idempotent_scoped_and_honor_preferences(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    ticket = _submit(client).json()
+    path = f"/api/v1/campus/{NORTH.id}/notifications"
+    notice = client.get(path).json()[0]
+    assert notice["incident_id"] == ticket["id"] and not notice["is_read"]
+    assert client.post(f"{path}/mark-read").status_code == 403
+    for _ in range(2):
+        response = client.post(
+            f"{path}/mark-read", params={"event_id": notice["id"]}, headers=csrf_headers(client)
+        )
+        assert response.status_code == 204, response.text
+    assert client.get(path).json()[0]["is_read"]
+
+    _login(client, "network")
+    assert client.get(path).json() == []
+    assert (
+        client.post(
+            f"{path}/mark-read", params={"event_id": notice["id"]}, headers=csrf_headers(client)
+        ).status_code
+        == 404
+    )
+    _login(client, "facilities")
+    assert not client.get(path).json()[0]["is_read"]
+    assert client.post(f"{path}/mark-read", headers=csrf_headers(client)).status_code == 204
+    assert client.get(path).json()[0]["is_read"]
+    assert (
+        client.put(
+            "/api/v1/users/me/settings",
+            json={"notification_preferences": {"status_changes": False}, "privacy_settings": {}},
+            headers=csrf_headers(client),
+        ).status_code
+        == 200
+    )
+    assert client.get(path).json() == []

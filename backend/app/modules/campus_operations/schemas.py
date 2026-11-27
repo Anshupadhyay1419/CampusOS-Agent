@@ -89,3 +89,12 @@ class EvidenceRead(DomainContract):
     id: UUID
     kind: str
     created_at: datetime
+
+
+class NoticeRead(DomainContract):
+    id: UUID
+    incident_id: UUID
+    action: str
+    status: str
+    created_at: datetime
+    is_read: bool

@@ -56,6 +56,11 @@ test("student reports a chair, staff repair it, and the student confirms", async
 
     await student.reload();
     await expect(student.getByText(description, { exact: true })).toBeVisible();
+    await student.getByText(/Campus updates/).click();
+    await student.getByRole("link", { name: "propose completion · awaiting verification" }).first().click();
+    await expect(student).toHaveURL(/incident=/);
+    await student.getByRole("button", { name: "Mark all read" }).click();
+    await expect(student.getByText("Campus updates (0 unread shown)")).toBeVisible();
     await student.getByRole("button", { name: "Confirm repair" }).click();
     await expect(student.getByRole("article", { name: "Incident details" }).getByText("resolved", { exact: true })).toBeVisible();
   } finally {

@@ -17,6 +17,7 @@ from app.modules.campus_operations.schemas import (
     EventRead,
     EvidenceRead,
     IncidentRead,
+    NoticeRead,
     Role,
     SubmitIncident,
     TransitionCommand,
@@ -29,6 +30,22 @@ Storage = Annotated[StorageService, Depends(get_storage)]
 @router.get("", response_model=list[CampusAccess])
 def workspaces(user: CurrentUser, db: DbSession):
     return service.memberships(db, user.id)
+
+
+@router.get("/{campus_id}/notifications", response_model=list[NoticeRead])
+def notices(campus_id: UUID, user: CurrentUser, db: DbSession):
+    member = service.require_membership(db, campus_id, user.id)
+    if (user.notification_preferences or {}).get("status_changes", True) is False:
+        return []
+    return service.list_notices(db, member)
+
+
+@router.post("/{campus_id}/notifications/mark-read", status_code=204)
+def mark_notices_read(
+    campus_id: UUID, user: CurrentUser, db: DbSession, event_id: UUID | None = None
+):
+    member = service.require_membership(db, campus_id, user.id)
+    service.mark_notices_read(db, member, event_id)
 
 
 @router.get("/{campus_id}/catalog", response_model=CatalogRead)
