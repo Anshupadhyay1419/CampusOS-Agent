@@ -1,4 +1,10 @@
-# CivicPulse AI
+# CampusOS AI
+
+CampusOS AI gives students, department staff and administrators one place to report and resolve campus infrastructure issues. The current campus workspace supports verified locations, deterministic routing, manual triage, assigned work orders, private photo evidence and reporter verification. It runs inside the existing Next.js, FastAPI and PostgreSQL application.
+
+To try the synthetic demo, follow the [CampusOS setup and implementation status](docs/campusos/IMPLEMENTATION_STATUS.md), then open `http://localhost:3000/campusos`. The [CampusOS architecture](docs/campusos/03_TARGET_HLD.md) describes the target system.
+
+## CivicPulse AI compatibility
 
 **See it. Report it. Track it. Resolve it.**
 

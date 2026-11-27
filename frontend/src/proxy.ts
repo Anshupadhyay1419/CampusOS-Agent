@@ -19,5 +19,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Only the authenticated app pages. API calls (/api/v1/...) are never touched here.
-  matcher: ["/dashboard/:path*", "/report/:path*", "/complaints/:path*", "/settings/:path*"],
+  matcher: ["/campus/:path*", "/dashboard/:path*", "/report/:path*", "/complaints/:path*", "/settings/:path*"],
 };

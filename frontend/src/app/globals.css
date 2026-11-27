@@ -4,6 +4,74 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.campus-surface {
+  --workspace-bg: #111a21;
+  --workspace-panel: #19262f;
+  --workspace-text: #edf5f3;
+  --workspace-line: #597078;
+  --workspace-accent: #a7e3ca;
+  --workspace-action-text: #14241d;
+  background: var(--workspace-bg);
+  color: var(--workspace-text);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+.campus-surface[data-theme="light"] {
+  --workspace-bg: #e8f0ee;
+  --workspace-panel: #ffffff;
+  --workspace-text: #182a31;
+  --workspace-line: #627b79;
+  --workspace-accent: #245648;
+  --workspace-action-text: #ffffff;
+}
+
+.campus-surface :is(h1, h2, h3) { color: inherit; }
+.campus-surface :focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
+.campus-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.campus-panel {
+  min-width: 0;
+  background: var(--workspace-panel);
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.75rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+.campus-field { display: grid; min-width: 0; gap: 0.35rem; font-size: 0.875rem; }
+.campus-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: var(--workspace-bg);
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.35rem;
+  padding: 0.55rem;
+}
+.campus-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  border-radius: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  background: var(--workspace-accent);
+  color: var(--workspace-action-text);
+}
+.campus-button:disabled { opacity: 0.55; }
+.campus-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.65rem;
+  text-align: left;
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.35rem;
+}
+.campus-queue-item[aria-pressed="true"] { border-color: var(--workspace-accent); }
+.campus-status { color: var(--workspace-accent); font-size: 0.75rem; text-transform: capitalize; }
+
 /*
  * CivicPulse AI design tokens. See docs/design-system.md for usage rules.
  * shadcn/ui components read the semantic names (--primary, --muted, ...);

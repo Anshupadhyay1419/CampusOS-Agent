@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
+  distDir: process.env.CAMPUS_E2E === "1" ? ".next/campus-e2e" : ".next",
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
