@@ -2,6 +2,8 @@ from uuid import uuid4
 
 import pytest
 
+from app.integrations.ai_providers.base import AIProviderError, AIResult, ImagePart
+from app.integrations.ai_providers.factory import get_ai_provider
 from app.modules.campus_operations.configuration import validate_publication
 from app.modules.routing.contracts import RoutingConfiguration
 from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
@@ -148,6 +150,7 @@ def test_notice_reads_are_idempotent_scoped_and_honor_preferences(client, db):
 
     _login(client, "network")
     assert client.get(path).json() == []
+
     assert (
         client.post(
             f"{path}/mark-read", params={"event_id": notice["id"]}, headers=csrf_headers(client)
@@ -167,3 +170,49 @@ def test_notice_reads_are_idempotent_scoped_and_honor_preferences(client, db):
         == 200
     )
     assert client.get(path).json() == []
+
+
+def test_perception_is_advisory_and_history_is_admin_scoped(client, db):
+    class LocalTestProvider:
+        name = "ollama"
+        model = "fixture"
+        is_mock = False
+        fails = False
+
+        def generate_structured(self, *, content, output_schema, **_):
+            if self.fails:
+                raise AIProviderError("Model unavailable", code="TIMEOUT")
+            assert any(isinstance(part, ImagePart) for part in content)
+            output = output_schema(category="furniture-damage", observation="A broken chair.")
+            return AIResult(
+                output=output, model=self.model, provider=self.name, is_mock=False, latency_ms=1
+            )
+
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    path = f"/api/v1/campus/{NORTH.id}"
+    provider = LocalTestProvider()
+    client.app.dependency_overrides[get_ai_provider] = lambda: provider
+    result = client.post(
+        f"{path}/analysis",
+        data={"description": "The chair is broken"},
+        files={"file": ("chair.jpg", make_image(with_gps_exif=True), "image/jpeg")},
+        headers=csrf_headers(client),
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["suggestion"]["category"] == "furniture-damage"
+    assert client.get(f"{path}/incidents").json() == []
+    assert client.get(f"{path}/agent-runs").status_code == 404
+    provider.fails = True
+    failure = client.post(
+        f"{path}/analysis",
+        data={"description": "Wi-Fi does not work"},
+        headers=csrf_headers(client),
+    )
+    assert failure.status_code == 503
+    _login(client, "admin")
+    runs = client.get(f"{path}/agent-runs").json()
+    assert {run["status"] for run in runs} == {"succeeded", "failed"}
+    assert {run["error_code"] for run in runs} == {None, "TIMEOUT"}
+    assert all("result" not in run for run in runs)
+    assert client.get(f"/api/v1/campus/{SOUTH.id}/agent-runs").status_code == 404

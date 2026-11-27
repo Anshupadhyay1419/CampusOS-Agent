@@ -13,7 +13,7 @@ export default function LoginPage() {
         <CardTitle className="text-2xl">
           <h1>Welcome back</h1>
         </CardTitle>
-        <CardDescription>Log in to report issues and track your complaints.</CardDescription>
+        <CardDescription>Sign in with your campus account to open your workspace.</CardDescription>
       </CardHeader>
       <CardContent>
         {/* LoginForm reads ?next= from the URL, which must sit inside a Suspense boundary. */}

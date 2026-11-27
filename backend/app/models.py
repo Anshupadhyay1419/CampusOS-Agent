@@ -8,6 +8,7 @@ from app.modules.ai.models import AIAnalysis
 from app.modules.auth.models import UserSession
 from app.modules.authorities.models import Authority
 from app.modules.campus_operations.models import (
+    CampusAgentRun,
     CampusIncident,
     CampusIncidentEvent,
     CampusIncidentEvidence,
@@ -29,6 +30,7 @@ __all__ = [
     "AIAnalysis",
     "Authority",
     "Base",
+    "CampusAgentRun",
     "CampusIncident",
     "CampusIncidentEvent",
     "CampusIncidentEvidence",

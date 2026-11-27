@@ -1,6 +1,11 @@
 import { api, uploadFile } from "@/lib/api-client";
 
 export type Role = "student" | "staff" | "admin";
+export const rolePath: Record<Role, string> = {
+  student: "/student",
+  staff: "/department/workspace",
+  admin: "/admin",
+};
 export type Action = "assign" | "acknowledge" | "start" | "propose_completion" | "verify" | "dispute";
 
 export interface CampusAccess {
@@ -49,10 +54,40 @@ export interface CampusNotice extends Omit<CampusEvent, "version" | "note"> {
   is_read: boolean;
 }
 
+export interface PerceptionResult {
+  run_id: string;
+  suggestion: { category: string; observation: string; clarification: string | null };
+}
+
+export interface AgentRun {
+  id: string;
+  task: string;
+  provider: string;
+  model: string;
+  status: string;
+  used_image: boolean;
+  error_code: string | null;
+  started_at: string;
+}
+
+export interface RoutingPreview {
+  outcome: string;
+  recommended_department: { name: string } | null;
+  explanations: string[];
+}
+
 export const campusPath = (campusId: string) => `/campus/${campusId}`;
 
 export const campusApi = {
   workspaces: () => api.get<CampusAccess[]>("/campus"),
+  summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
+  agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
+  analyze: (path: string, description: string, photo?: File) => {
+    const body = new FormData();
+    body.set("description", description);
+    if (photo) body.set("file", photo);
+    return api.post<PerceptionResult>(`${path}/analysis`, body);
+  },
   catalog: (path: string) => api.get<CampusCatalog>(`${path}/catalog`),
   incidents: (path: string, offset: number) => api.get<Incident[]>(`${path}/incidents?offset=${offset}`),
   incident: (path: string, id: string) => api.get<Incident>(`${path}/incidents/${id}`),
@@ -61,6 +96,7 @@ export const campusApi = {
     `${path}/notifications/mark-read${id ? `?event_id=${encodeURIComponent(id)}` : ""}`,
   ),
   submit: (path: string, body: object) => api.post<Incident>(`${path}/incidents`, body),
+  preview: (path: string, body: object) => api.post<RoutingPreview>(`${path}/routing-preview`, body),
   events: (path: string) => api.get<CampusEvent[]>(`${path}/events`),
   evidence: (path: string) => api.get<CampusEvidence[]>(`${path}/evidence`),
   addPhoto: (path: string, photo: File) => uploadFile<CampusEvidence>(`${path}/evidence`, photo),

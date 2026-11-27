@@ -183,3 +183,25 @@ class CampusNoticeReceipt(Base):
     event_id: Mapped[UUID] = mapped_column(
         ForeignKey("campus_incident_events.id"), primary_key=True
     )
+
+
+class CampusAgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "campus_agent_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["campus_id", "actor_id"],
+            ["campus_memberships.campus_id", "campus_memberships.user_id"],
+        ),
+        CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="status_allowed"),
+        Index("ix_campus_agent_runs_scope_created", "campus_id", "created_at"),
+    )
+
+    campus_id: Mapped[UUID]
+    actor_id: Mapped[UUID]
+    task: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(16))
+    used_image: Mapped[bool]
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    error_code: Mapped[str | None] = mapped_column(String(64))

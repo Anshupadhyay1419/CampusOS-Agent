@@ -57,6 +57,7 @@ export function CampusIncidentDetail({
       <div>
         <p className="campus-status">{humanize(incident.status)}</p>
         <h2 className="mt-2 break-words text-xl font-semibold">{catalog.categories[incident.category] ?? incident.category}</h2>
+        <p className="text-xs font-mono">Reference {incident.id.slice(0, 8).toUpperCase()}</p>
         <p className="break-words text-sm">{incident.location_label}</p>
       </div>
       <p className="whitespace-pre-wrap break-words">{incident.description}</p>

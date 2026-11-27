@@ -2,14 +2,17 @@
 
 ## Working checkpoint
 
-CampusOS has a human-operated campus workflow in the existing Next.js/FastAPI application. A student can create a text report, confirm its location, and attach a validated image. The service applies the published routing policy and creates a work order for a unique match. An administrator can assign an unmatched or tied incident through manual triage. Assigned staff can acknowledge, start work, upload completion photos and request verification. The reporter can verify or dispute completion. Updates appear in the incident timeline. No model, university email, or external service is required for this workflow.
+CampusOS is the primary surface in the existing Next.js/FastAPI application. The old experience appeared because the root page and sign-in redirect still selected civic pages, while the campus page was wrapped in the civic shell. The root, auth pages, metadata, favicon and workspace shell now use CampusOS. Existing civic records are preserved. Legacy frontend entry points redirect to the campus workspace unless `CIVIC_LEGACY_UI=1` is explicitly enabled.
+
+A student can describe an issue, attach photos, request an optional category suggestion, confirm the campus location, preview the routing result and submit. A unique match creates a work order. An administrator can assign an unmatched or tied incident through manual triage. Assigned staff can acknowledge, start work, upload completion photos and request verification. The reporter can verify or dispute completion. Updates appear in the incident timeline. No model, university email, or external service is required for this workflow.
 
 | Area | Status |
 |---|---|
 | Campus domain | Reuses Phase 1 contracts and policies. Publication checks department scope, coverage and policy references. Decisions retain the policy version and exact winning rule IDs, including ties. |
-| Data | Additive migrations from `m7_notification_cursor` through `campus_operations_v1` and `campus_notice_receipts`. Adds campus, department, membership, policy snapshot, incident, work-order, timeline, private evidence and notification read-state tables. Composite foreign keys protect campus boundaries on work orders, actors, incidents and evidence. |
+| Data | Additive migrations through `campus_agent_runs_v1`. Campus, department, membership, policy snapshot, incident, work-order, timeline, private evidence, notification receipts and agent runs are persisted. Composite foreign keys protect campus boundaries. |
 | Reporting and operations | Existing sessions and CSRF, membership-derived student/staff/admin views, idempotent submissions, expected-version commands and attributed timeline events. Campus APIs are under `/api/v1/campus`. |
-| Frontend | `/campusos` is the public CampusOS entry. `/campus` shows the scoped operations workspace and supports dark/light surfaces. The legacy civic routes remain available. |
+| Frontend | `/` is the public landing page. `/login` and `/register` use CampusOS branding. `/campus` resolves the authenticated role and redirects to `/student`, `/admin` or `/department/workspace`. Each workspace uses scoped counts and queues, dark and light surfaces, and responsive navigation. |
+| AI | Optional Perception run uses authorized local Ollama, structured output, report text and the first validated photo when provided. Confirmed facts and deterministic policy control routing. `/studio/agents` shows real execution metadata to campus administrators. |
 | Notifications | The campus updates panel uses authorized timeline events with per-user read receipts, incident links and the existing status-change preference. |
 | Synthetic setup | Two campuses, proposed department policies and five named demo accounts. No real institution data or credentials. |
 
@@ -17,9 +20,10 @@ CampusOS has a human-operated campus workflow in the existing Next.js/FastAPI ap
 
 - Campus and department identities, memberships, incidents and orders are relational. Hierarchy and rules are persisted as validated JSONB inside versioned configuration snapshots. Normalize independently managed locations and policy rows before a production configuration editor. Currently policies are published by trusted deployment code. UI membership and policy editing, multi-department membership, SSO, and staff invitation flows are pending.
 - An incident currently has one reporter and at most one work order. The submission hash protects retrying the same report. An incident transition uses the current version under a row lock and records the event atomically. Separate report aggregation, multiple assignments, cancellation, clarification, SLA policies and an approval center are pending.
-- A report is submitted before its optional photo is uploaded. If the upload fails, the report remains visible and the photo can be retried from its detail. Evidence is scoped through the incident, uses validated metadata-stripped photos and private downloads, and has a per-incident file limit. Audio and video remain disabled.
+- A report is submitted before its optional photos are uploaded. Failed photos can be retried from the incident. Evidence is scoped through the incident and uses validated metadata-stripped photos, private downloads and a per-incident limit. Audio and video remain disabled.
+- Confidential grievances are directed away from ordinary reporting. There is no persistent restricted-case workflow or emergency dispatch. Demo departments and categories are proposals.
 - Campus updates use the committed event history and current incident scope. They poll for changes. Outbound channels, SLA notices, global search, real-time streaming and job supervision are pending.
-- The legacy civic AI adapters and workflows still run. CampusOS currently uses deterministic routing and human verification. The eight campus agents, durable executions, tool broker, knowledge/RAG, clustering, graph, predictions, simulation, 3D twin and agent studio are pending. There are no placeholder traces, generated analytics, or claims of verified Bennett integrations.
+- The optional CampusOS Perception request currently runs synchronously with persisted success or failure, without durable retries or orchestration. Studio reveals no submitted content from unsent drafts. The other seven agents, tool broker, approval center, knowledge/RAG, clustering, predictions, and Campus Intelligence Explorer remain incomplete. The UI uses neutral architectural graphics and contains no campus photography or estimated building geometry.
 - University deployment requires approved identity, data retention, storage, policy publishing, provider authorization and operational monitoring. CampusOS currently assumes local storage and the same ingress controls as CivicPulse.
 
 ## Local demo
@@ -31,7 +35,7 @@ With local PostgreSQL, the existing backend virtual environment and frontend dep
 .venv/Scripts/python.exe -m scripts.seed_campus
 ```
 
-The seed command requires simulation-enabled local development and prompts for a password for newly created synthetic users. It preserves existing passwords. From the repository root run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` (or `bash scripts/dev.sh`), then open `http://localhost:3000/campusos`.
+The seed command requires simulation-enabled local development and prompts for a password for newly created synthetic users. It preserves existing passwords. From the repository root run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` (or `bash scripts/dev.sh`), then open `http://localhost:3000/`. Use a free backend port such as `-BackendPort 8018` if 8000 is occupied.
 
 | Role | Synthetic account |
 |---|---|
@@ -45,7 +49,9 @@ Submit a broken furniture report at a North hostel room. Switch accounts to ackn
 
 ## Verification
 
-- Backend pytest: 517 passed in 49.80 s against isolated `civicpulse_test`. One existing Windows cache-write warning. Ruff lint and formatting checks passed.
-- Fresh PostgreSQL bootstrap through `campus_operations_v1` passed in a disposable browser-test database. That database also upgraded to `campus_notice_receipts` and passed the Alembic drift check. Backend tests separately verified upgrades on isolated `civicpulse_test`.
+- Backend pytest: 518 passed in 57.49 s against isolated `civicpulse_test`. One Windows cache-write warning. Ruff lint and formatting checks passed.
+- The disposable browser-test database upgraded to `campus_agent_runs_v1` and passed the Alembic drift check. The existing local development database received the additive migration.
+- A live local analysis request returned the manual fallback because the Ollama server had no installed models. Tests exercised successful structured text/photo analysis and a provider failure using a controlled adapter.
 - Frontend Vitest: 119 passed. ESLint, TypeScript and production build passed.
-- Campus Playwright: 2 passed in 13.7 s, desktop and Pixel 7 emulation using installed Edge. Earlier attempts encountered a missing bundled browser and a transient frontend connection refusal. The final run covered report submission, staff acknowledgement, progress and completion, notification links and read state, student confirmation, and cross-campus denial. The dedicated config requires a loopback frontend, synthetic accounts, and separate disposable data. Legacy browser journeys were not run.
+- Campus Playwright: 2 passed in 52.3 s, desktop and Pixel 7 emulation using installed Edge. Coverage includes landing and role sign-in, provider fallback, department preview, report submission, staff acknowledgement and completion, notifications, reporter confirmation, administrator counts, Studio access, and cross-campus denial. Legacy browser journeys were not run after changing the entry points.
+- Inspected desktop and mobile captures in ignored `.civicpulse-local/campus-redesign/`. These include landing, login, student, reporting, department, incident, admin, and Studio. Also captured the genuine recorded local provider failure separately in `*-studio-local-run.png`. Screenshots use synthetic accounts and stay local.

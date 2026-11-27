@@ -1,14 +1,13 @@
 import { MapPinOff } from "lucide-react";
 import Link from "next/link";
 
-import { Logo } from "@/components/layout/logo";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 
 export default function NotFound() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-8 px-4">
-      <Logo />
+      <Link href="/" className="font-semibold">CampusOS AI</Link>
       <EmptyState
         className="w-full max-w-md"
         icon={MapPinOff}

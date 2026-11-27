@@ -1,15 +1,17 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
 
 from app.core.config import get_settings
 from app.core.database import DbSession
 from app.core.rate_limit import RateLimit
+from app.integrations.ai_providers.base import AIProvider
+from app.integrations.ai_providers.factory import get_ai_provider
 from app.integrations.storage.base import StorageService
 from app.integrations.storage.factory import get_storage
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.campus_operations import evidence, service
+from app.modules.campus_operations import evidence, perception, service
 from app.modules.campus_operations.configuration import read_catalog
 from app.modules.campus_operations.schemas import (
     CampusAccess,
@@ -22,14 +24,53 @@ from app.modules.campus_operations.schemas import (
     SubmitIncident,
     TransitionCommand,
 )
+from app.modules.incidents.contracts import IncidentReportInput
+from app.modules.routing.contracts import RoutingDecision
 
 router = APIRouter(prefix="/campus", tags=["campus operations"])
 Storage = Annotated[StorageService, Depends(get_storage)]
+Provider = Annotated[AIProvider, Depends(get_ai_provider)]
 
 
 @router.get("", response_model=list[CampusAccess])
 def workspaces(user: CurrentUser, db: DbSession):
     return service.memberships(db, user.id)
+
+
+@router.post(
+    "/{campus_id}/analysis",
+    response_model=perception.PerceptionRead,
+    dependencies=[Depends(RateLimit("campus-analysis", times=6, seconds=60))],
+)
+def analyze_report(
+    campus_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    provider: Provider,
+    description: Annotated[str, Form(min_length=1, max_length=5000)],
+    file: UploadFile | None = None,
+):
+    data = file.file.read(get_settings().max_upload_bytes + 1) if file is not None else None
+    return perception.analyze(db, provider, campus_id, user.id, description, data)
+
+
+@router.get("/{campus_id}/agent-runs", response_model=list[perception.AgentRunRead])
+def agent_runs(campus_id: UUID, user: CurrentUser, db: DbSession):
+    return perception.list_runs(db, campus_id, user.id)
+
+
+@router.get("/{campus_id}/summary", response_model=dict[str, int])
+def summary(campus_id: UUID, user: CurrentUser, db: DbSession):
+    return service.status_totals(db, service.require_membership(db, campus_id, user.id))
+
+
+@router.post(
+    "/{campus_id}/routing-preview",
+    response_model=RoutingDecision,
+    dependencies=[Depends(RateLimit("campus-preview", times=25, seconds=60))],
+)
+def preview(campus_id: UUID, data: IncidentReportInput, user: CurrentUser, db: DbSession):
+    return service.preview_routing(db, campus_id, user.id, data)
 
 
 @router.get("/{campus_id}/notifications", response_model=list[NoticeRead])

@@ -2,7 +2,7 @@ import hashlib
 import json
 from uuid import UUID
 
-from sqlalchemy import Select, and_, literal, or_, select
+from sqlalchemy import Select, and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -28,7 +28,7 @@ from app.modules.campus_operations.schemas import (
     TransitionCommand,
 )
 from app.modules.incidents.contracts import IncidentReportInput
-from app.modules.routing.contracts import RoutingOutcome
+from app.modules.routing.contracts import RoutingDecision, RoutingOutcome
 from app.modules.routing.service import route_report
 
 Records = tuple[CampusIncident, CampusWorkOrder | None, OperationsDepartment | None]
@@ -149,6 +149,27 @@ def list_incidents(db: Session, member: CampusMembership, offset: int) -> list[I
             .limit(50)
         )
     ]
+
+
+def status_totals(db: Session, member: CampusMembership) -> dict[str, int]:
+    incidents = (
+        _scoped_records(member).with_only_columns(CampusIncident.status.label("status")).subquery()
+    )
+    return dict(
+        db.execute(select(incidents.c.status, func.count()).group_by(incidents.c.status))
+        .tuples()
+        .all()
+    )
+
+
+def preview_routing(
+    db: Session, campus_id: UUID, actor_id: UUID, report: IncidentReportInput
+) -> RoutingDecision:
+    require_membership(db, campus_id, actor_id, Role.STUDENT)
+    if report.location.campus_id != campus_id:
+        raise BusinessRuleError("The location must belong to the selected campus.")
+    catalog, config = current_configuration(db, campus_id)
+    return route_report(report, catalog, config)
 
 
 def get_incident(db: Session, member: CampusMembership, incident_id: UUID) -> IncidentRead:

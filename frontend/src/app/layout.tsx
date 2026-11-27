@@ -5,15 +5,15 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "CivicPulse AI â€” See it. Report it. Track it. Resolve it.",
-    template: "%s Â· CivicPulse AI",
+    default: "CampusOS AI | Campus operations",
+    template: "%s | CampusOS AI",
   },
   description:
-    "Report public infrastructure problems in seconds. AI helps prepare your complaint, find the responsible department, and track progress toward resolution.",
+    "Report campus issues, coordinate work and verify resolutions.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#12324A",
+  themeColor: "#080B12",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -34,7 +34,7 @@ export function LoginForm() {
   async function onSubmit(values: LoginValues) {
     try {
       await login.mutateAsync(values);
-      router.replace(getSafeRedirect(searchParams.get("next")));
+      router.replace(getSafeRedirect(searchParams.get("next"), "/campus"));
     } catch (error) {
       setError("root", {
         message: isApiError(error) ? error.message : "Something went wrong. Please try again.",
@@ -73,7 +73,7 @@ export function LoginForm() {
       </Button>
 
       <p className="text-center text-sm text-muted-foreground">
-        New to CivicPulse AI?{" "}
+        New to CampusOS AI?{" "}
         <Link href="/register" className="font-medium text-teal-strong hover:underline">
           Create an account
         </Link>
