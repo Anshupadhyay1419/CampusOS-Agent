@@ -65,5 +65,6 @@ class RoutingDecision(DomainContract):
     reason_codes: tuple[RoutingReason | LocationIssue, ...]
     explanations: tuple[str, ...]
     policy_version: Slug
+    winning_policy_ids: tuple[UUID, ...] = ()
     confidence: RoutingConfidence
     requires_manual_triage: bool

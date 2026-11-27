@@ -7,6 +7,7 @@ from app.core.database import DbSession
 from app.modules.ai.router import router as ai_router
 from app.modules.auth.router import router as auth_router
 from app.modules.authorities.router import router as authorities_router
+from app.modules.campus_operations.router import router as campus_operations_router
 from app.modules.communications.router import router as communications_router
 from app.modules.complaints.router import dashboard_router
 from app.modules.complaints.router import router as complaints_router
@@ -32,6 +33,7 @@ def health(db: DbSession) -> dict[str, str]:
 
 
 api_router.include_router(auth_router)
+api_router.include_router(campus_operations_router)
 api_router.include_router(users_router)
 api_router.include_router(complaints_router)
 api_router.include_router(evidence_router)

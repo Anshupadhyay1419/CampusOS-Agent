@@ -6,6 +6,7 @@ from app.modules.routing.contracts import (
     RoutingConfiguration,
     RoutingDecision,
     RoutingOutcome,
+    RoutingPolicy,
     RoutingReason,
 )
 
@@ -24,6 +25,7 @@ def _triage_decision(
     reason: RoutingReason,
     explanation: str,
     candidates: tuple[CampusDepartment, ...] = (),
+    winning_policies: tuple[RoutingPolicy, ...] = (),
 ) -> RoutingDecision:
     queues = [
         department
@@ -51,6 +53,7 @@ def _triage_decision(
         reason_codes=(reason, queue_reason),
         explanations=(explanation, queue_explanation),
         policy_version=config.version,
+        winning_policy_ids=tuple(sorted(policy.id for policy in winning_policies)),
         confidence=(
             RoutingConfidence.TIED_BEST
             if outcome == RoutingOutcome.AMBIGUOUS
@@ -95,6 +98,7 @@ def route_report(
         and _covers(department, report.location)
     }
     ranks: dict[CampusDepartment, Rank] = {}
+    best_rules: dict[CampusDepartment, list[RoutingPolicy]] = {}
     for policy in config.policies:
         department = eligible.get(policy.department_id)
         if department is None or not policy.active or policy.category != report.category:
@@ -111,6 +115,9 @@ def route_report(
         )
         if department not in ranks or rank > ranks[department]:
             ranks[department] = rank
+            best_rules[department] = [policy]
+        elif rank == ranks[department]:
+            best_rules[department].append(policy)
 
     if not ranks:
         return _triage_decision(
@@ -132,6 +139,12 @@ def route_report(
         )
     )
     winner = candidates[0]
+    winning_policies = tuple(
+        policy
+        for department in candidates
+        if ranks[department] == ranks[winner]
+        for policy in best_rules[department]
+    )
     if len(candidates) > 1 and ranks[candidates[1]] == ranks[winner]:
         return _triage_decision(
             config,
@@ -140,6 +153,7 @@ def route_report(
             reason=RoutingReason.TIED_BEST_POLICIES,
             explanation="Multiple eligible departments share the highest policy rank.",
             candidates=candidates,
+            winning_policies=winning_policies,
         )
     return RoutingDecision(
         outcome=RoutingOutcome.MATCHED,
@@ -148,6 +162,7 @@ def route_report(
         reason_codes=(RoutingReason.UNIQUE_BEST_POLICY,),
         explanations=("One eligible department has the highest applicable policy rank.",),
         policy_version=config.version,
+        winning_policy_ids=tuple(sorted(policy.id for policy in winning_policies)),
         confidence=RoutingConfidence.UNIQUE_BEST,
         requires_manual_triage=False,
     )

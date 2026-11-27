@@ -7,6 +7,16 @@ from app.core.database import Base
 from app.modules.ai.models import AIAnalysis
 from app.modules.auth.models import UserSession
 from app.modules.authorities.models import Authority
+from app.modules.campus_operations.models import (
+    CampusIncident,
+    CampusIncidentEvent,
+    CampusIncidentEvidence,
+    CampusMembership,
+    CampusPolicySnapshot,
+    CampusSite,
+    CampusWorkOrder,
+    OperationsDepartment,
+)
 from app.modules.communications.models import Communication
 from app.modules.complaints.models import Complaint, ComplaintEvent
 from app.modules.evidence.models import Evidence
@@ -18,10 +28,18 @@ __all__ = [
     "AIAnalysis",
     "Authority",
     "Base",
+    "CampusIncident",
+    "CampusIncidentEvent",
+    "CampusIncidentEvidence",
+    "CampusMembership",
+    "CampusPolicySnapshot",
+    "CampusSite",
+    "CampusWorkOrder",
     "Communication",
     "Complaint",
     "ComplaintEvent",
     "Evidence",
+    "OperationsDepartment",
     "ResolutionReview",
     "ScheduledAction",
     "User",

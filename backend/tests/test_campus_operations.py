@@ -1,0 +1,131 @@
+from uuid import uuid4
+
+import pytest
+
+from app.modules.campus_operations.configuration import validate_publication
+from app.modules.routing.contracts import RoutingConfiguration
+from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
+from scripts.seed_campus import seed_campus
+from tests.conftest import csrf_headers, make_image
+
+DEMO_PASSWORD = "FixturePassword123"
+
+
+def _login(client, username):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": f"{username}@campusos.example", "password": DEMO_PASSWORD},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _submit(client, **updates):
+    payload = {
+        "request_id": str(uuid4()),
+        "description": "Broken chair",
+        "category": "furniture-damage",
+        "location": HOSTEL_LOCATION.model_dump(mode="json"),
+    } | updates
+    return client.post(
+        f"/api/v1/campus/{NORTH.id}/incidents", json=payload, headers=csrf_headers(client)
+    )
+
+
+def _transition(client, url, version, action, **updates):
+    return client.post(
+        f"{url}/transitions",
+        json={"version": version, "action": action, **updates},
+        headers=csrf_headers(client),
+    )
+
+
+def test_configuration_rejects_foreign_department_and_mismatched_policy():
+    with pytest.raises(ValueError, match="another campus"):
+        validate_publication(NORTH.id, CATALOG, ROUTING)
+    north = tuple(item for item in ROUTING.departments if item.campus_id == NORTH.id)
+    foreign_policy = next(item for item in ROUTING.policies if item.scope.campus_id == SOUTH.id)
+    with pytest.raises(ValueError, match="its own campus"):
+        validate_publication(
+            NORTH.id,
+            CATALOG,
+            RoutingConfiguration(
+                version="invalid-v1", departments=north, policies=(foreign_policy,)
+            ),
+        )
+
+
+def test_work_order_lifecycle_isolated_by_campus_department_and_role(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    seed_campus(db, "DifferentPassword123")
+    _login(client, "student")
+    request_id = str(uuid4())
+    response = _submit(client, request_id=request_id)
+    assert response.status_code == 201, response.text
+    ticket = response.json()
+    assert ticket["work_status"] == "assigned"
+    assert ticket["winning_policy_ids"]
+    assert _submit(client, request_id=request_id).json()["id"] == ticket["id"]
+    assert _submit(client, request_id=request_id, description="Different").status_code == 409
+    url = f"/api/v1/campus/{NORTH.id}/incidents/{ticket['id']}"
+    assert _transition(client, url, 1, "acknowledge").status_code == 404
+
+    image = make_image(with_gps_exif=True)
+    photo = client.post(
+        f"{url}/evidence",
+        files={"file": ("chair.jpg", image, "image/jpeg")},
+        headers=csrf_headers(client),
+    )
+    assert photo.status_code == 201, photo.text
+    photo_url = f"{url}/evidence/{photo.json()['id']}"
+    assert client.get(photo_url).status_code == 200
+
+    _login(client, "south-student")
+    assert client.get(url).status_code == 404
+    assert client.get(photo_url).status_code == 404
+    _login(client, "network")
+    assert client.get(url).status_code == 404
+    assert client.get(photo_url).status_code == 404
+    _login(client, "facilities")
+    assert client.get(photo_url).status_code == 200
+    assert _transition(client, url, 1, "start").status_code == 409
+    assert _transition(client, url, 1, "acknowledge").status_code == 200
+    assert _transition(client, url, 1, "start").status_code == 409
+    assert _transition(client, url, 2, "start").status_code == 200
+    assert (
+        _transition(client, url, 3, "propose_completion", note="Chair replaced").json()["status"]
+        == "awaiting_verification"
+    )
+    assert _transition(client, url, 4, "verify").status_code == 404
+    _login(client, "student")
+    assert (
+        _transition(client, url, 4, "dispute", note="Seat remains loose").json()["status"]
+        == "reopened"
+    )
+    _login(client, "facilities")
+    assert _transition(client, url, 5, "acknowledge").status_code == 200
+    assert _transition(client, url, 6, "start").status_code == 200
+    assert (
+        _transition(client, url, 7, "propose_completion", note="Repaired seat").status_code == 200
+    )
+    _login(client, "student")
+    assert _transition(client, url, 8, "verify").json()["status"] == "resolved"
+    assert len(client.get(f"{url}/events").json()) == 9
+
+
+def test_admin_can_assign_triage_to_active_department_in_same_campus(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    assert client.get("/api/v1/campus").status_code == 401
+    _login(client, "student")
+    response = _submit(client, category="other")
+    assert response.status_code == 201, response.text
+    ticket = response.json()
+    assert ticket["status"] == "triage"
+    assert ticket["department_id"] is None
+    endpoint = f"/api/v1/campus/{NORTH.id}"
+    assert client.get(f"{endpoint}/catalog").json()["departments"] == []
+    _login(client, "admin")
+    url = f"{endpoint}/incidents/{ticket['id']}"
+    foreign = next(item for item in ROUTING.departments if item.campus_id == SOUTH.id)
+    assert _transition(client, url, 1, "assign", department_id=str(foreign.id)).status_code == 404
+    local = client.get(f"{endpoint}/catalog").json()["departments"][0]["id"]
+    assert _transition(client, url, 1, "assign", department_id=local).json()["status"] == "assigned"

@@ -1,0 +1,304 @@
+import hashlib
+import json
+from uuid import UUID
+
+from sqlalchemy import Select, and_, select
+from sqlalchemy.orm import Session
+
+from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
+from app.modules.campus_operations.configuration import current_configuration
+from app.modules.campus_operations.models import (
+    CampusIncident,
+    CampusIncidentEvent,
+    CampusMembership,
+    CampusSite,
+    CampusWorkOrder,
+    OperationsDepartment,
+)
+from app.modules.campus_operations.schemas import (
+    Action,
+    CampusAccess,
+    EventRead,
+    IncidentRead,
+    Role,
+    SubmitIncident,
+    TransitionCommand,
+)
+from app.modules.incidents.contracts import IncidentReportInput
+from app.modules.routing.contracts import RoutingOutcome
+from app.modules.routing.service import route_report
+
+Records = tuple[CampusIncident, CampusWorkOrder | None, OperationsDepartment | None]
+
+STAFF_TRANSITIONS = {
+    Action.ACKNOWLEDGE: ({"assigned", "reopened"}, "acknowledged", "in_progress"),
+    Action.START: ({"acknowledged"}, "in_progress", "in_progress"),
+    Action.PROPOSE_COMPLETION: ({"in_progress"}, "completion_proposed", "awaiting_verification"),
+}
+
+
+def memberships(db: Session, user_id: UUID) -> list[CampusAccess]:
+    rows = db.execute(
+        select(CampusMembership, CampusSite)
+        .join(CampusSite, CampusSite.id == CampusMembership.campus_id)
+        .where(CampusMembership.user_id == user_id, CampusMembership.active.is_(True))
+        .order_by(CampusSite.name, CampusSite.id)
+    )
+    return [
+        CampusAccess(
+            campus_id=site.id, campus_name=site.name, role=Role(member.role), is_demo=site.is_demo
+        )
+        for member, site in rows
+    ]
+
+
+def require_membership(
+    db: Session, campus_id: UUID, user_id: UUID, role: Role | None = None, *, lock: bool = False
+) -> CampusMembership:
+    query = select(CampusMembership).where(
+        CampusMembership.campus_id == campus_id,
+        CampusMembership.user_id == user_id,
+        CampusMembership.active.is_(True),
+    )
+    if lock:
+        query = query.with_for_update()
+    member = db.scalar(query)
+    if member is None or (role is not None and member.role != role):
+        raise NotFoundError("Campus workspace not found.")
+    if member.role == Role.STAFF:
+        department = db.get(OperationsDepartment, member.department_id)
+        if department is None or not department.active:
+            raise NotFoundError("Campus workspace not found.")
+    return member
+
+
+def _scoped_records(member: CampusMembership) -> Select[Records]:
+    query = (
+        select(CampusIncident, CampusWorkOrder, OperationsDepartment)
+        .outerjoin(
+            CampusWorkOrder,
+            and_(
+                CampusWorkOrder.incident_id == CampusIncident.id,
+                CampusWorkOrder.campus_id == CampusIncident.campus_id,
+            ),
+        )
+        .outerjoin(
+            OperationsDepartment,
+            and_(
+                OperationsDepartment.id == CampusWorkOrder.department_id,
+                OperationsDepartment.campus_id == CampusIncident.campus_id,
+            ),
+        )
+        .where(CampusIncident.campus_id == member.campus_id)
+    )
+    if member.role == Role.STUDENT:
+        query = query.where(CampusIncident.reporter_id == member.user_id)
+    if member.role == Role.STAFF:
+        query = query.where(CampusWorkOrder.department_id == member.department_id)
+    return query
+
+
+def _record(db: Session, member: CampusMembership, incident_id: UUID, *, lock: bool = False):
+    query = _scoped_records(member).where(CampusIncident.id == incident_id)
+    if lock:
+        query = query.with_for_update(of=CampusIncident)
+    row = db.execute(query).first()
+    if row is None:
+        raise NotFoundError("Incident not found.")
+    return row
+
+
+def scoped_incident(
+    db: Session, member: CampusMembership, incident_id: UUID, *, lock: bool = False
+) -> CampusIncident:
+    return _record(db, member, incident_id, lock=lock)[0]
+
+
+def _read(
+    incident: CampusIncident, order: CampusWorkOrder | None, department: OperationsDepartment | None
+) -> IncidentRead:
+    return IncidentRead(
+        id=incident.id,
+        category=incident.category,
+        description=incident.description,
+        location_label=incident.location_label,
+        status=incident.status,
+        version=incident.version,
+        policy_version=incident.policy_version,
+        routing_outcome=incident.routing_decision["outcome"],
+        winning_policy_ids=tuple(
+            UUID(item) for item in incident.routing_decision["winning_policy_ids"]
+        ),
+        department_name=department.name if department else None,
+        department_id=order.department_id if order else None,
+        work_status=order.status if order else None,
+        created_at=incident.created_at,
+    )
+
+
+def list_incidents(db: Session, member: CampusMembership, offset: int) -> list[IncidentRead]:
+    return [
+        _read(*row)
+        for row in db.execute(
+            _scoped_records(member)
+            .order_by(CampusIncident.created_at.desc(), CampusIncident.id)
+            .offset(offset)
+            .limit(50)
+        )
+    ]
+
+
+def get_incident(db: Session, member: CampusMembership, incident_id: UUID) -> IncidentRead:
+    return _read(*_record(db, member, incident_id))
+
+
+def list_events(db: Session, member: CampusMembership, incident_id: UUID) -> list[EventRead]:
+    _record(db, member, incident_id)
+    return [
+        EventRead.model_validate(event, from_attributes=True)
+        for event in db.scalars(
+            select(CampusIncidentEvent)
+            .where(
+                CampusIncidentEvent.campus_id == member.campus_id,
+                CampusIncidentEvent.incident_id == incident_id,
+            )
+            .order_by(CampusIncidentEvent.version.desc())
+            .limit(100)
+        )
+    ]
+
+
+def _event(
+    db: Session, incident: CampusIncident, actor_id: UUID, action: str, note: str | None = None
+) -> None:
+    db.add(
+        CampusIncidentEvent(
+            campus_id=incident.campus_id,
+            incident_id=incident.id,
+            actor_id=actor_id,
+            version=incident.version,
+            status=incident.status,
+            action=action,
+            note=note,
+        )
+    )
+
+
+def submit(db: Session, campus_id: UUID, actor_id: UUID, data: SubmitIncident) -> IncidentRead:
+    member = require_membership(db, campus_id, actor_id, Role.STUDENT, lock=True)
+    if data.location.campus_id != campus_id:
+        raise BusinessRuleError("The location must belong to the selected campus.")
+    if data.evidence_ids:
+        raise BusinessRuleError("Campus evidence attachments are currently unavailable.")
+    payload = data.model_dump(mode="json", exclude={"request_id"})
+    checksum = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    existing = db.scalar(
+        select(CampusIncident).where(
+            CampusIncident.campus_id == campus_id,
+            CampusIncident.reporter_id == actor_id,
+            CampusIncident.request_id == data.request_id,
+        )
+    )
+    if existing is not None:
+        if existing.payload_sha256 != checksum:
+            raise ConflictError("This submission ID was used for a different report.")
+        return get_incident(db, member, existing.id)
+
+    catalog, config = current_configuration(db, campus_id)
+    decision = route_report(IncidentReportInput.model_validate(payload), catalog, config)
+    if decision.outcome == RoutingOutcome.INVALID_INPUT:
+        raise BusinessRuleError(decision.explanations[0], {"reason": decision.reason_codes[0]})
+    labels = {
+        entry.id: entry.name
+        for records in (catalog.campuses, catalog.buildings, catalog.floors, catalog.rooms)
+        for entry in records
+    }
+    target = decision.recommended_department
+    incident = CampusIncident(
+        campus_id=campus_id,
+        reporter_id=actor_id,
+        request_id=data.request_id,
+        payload_sha256=checksum,
+        category=data.category,
+        description=data.description,
+        severity=data.severity,
+        location=data.location.model_dump(mode="json"),
+        location_label=" / ".join(labels[item] for item in data.location.path),
+        asset_id=data.asset_id,
+        status="assigned" if target else "triage",
+        policy_version=config.version,
+        routing_decision=decision.model_dump(mode="json"),
+    )
+    db.add(incident)
+    db.flush()
+    if target is not None:
+        db.add(
+            CampusWorkOrder(
+                campus_id=campus_id,
+                incident_id=incident.id,
+                department_id=target.id,
+                status="assigned",
+            )
+        )
+    _event(db, incident, actor_id, "submit")
+    db.commit()
+    return get_incident(db, member, incident.id)
+
+
+def transition(
+    db: Session, campus_id: UUID, actor_id: UUID, incident_id: UUID, command: TransitionCommand
+) -> IncidentRead:
+    action = command.action
+    role = (
+        Role.ADMIN
+        if action == Action.ASSIGN
+        else Role.STAFF
+        if action in STAFF_TRANSITIONS
+        else Role.STUDENT
+    )
+    member = require_membership(db, campus_id, actor_id, role, lock=True)
+    incident, order, _ = _record(db, member, incident_id, lock=True)
+    if incident.version != command.version:
+        raise ConflictError("This incident changed. Refresh and try again.")
+    if action == Action.ASSIGN:
+        department = db.scalar(
+            select(OperationsDepartment).where(
+                OperationsDepartment.campus_id == campus_id,
+                OperationsDepartment.id == command.department_id,
+                OperationsDepartment.active.is_(True),
+            )
+        )
+        if department is None:
+            raise NotFoundError("Department not found.")
+        if order is not None or incident.status != "triage":
+            raise InvalidTransitionError("Only incidents awaiting triage can be assigned.")
+        db.add(
+            CampusWorkOrder(
+                campus_id=campus_id,
+                incident_id=incident.id,
+                department_id=department.id,
+                status="assigned",
+            )
+        )
+        incident.status = "assigned"
+    elif order is None:
+        raise InvalidTransitionError("An assigned work order is required.")
+    elif action in STAFF_TRANSITIONS:
+        allowed, work_status, incident_status = STAFF_TRANSITIONS[action]
+        if order.status not in allowed:
+            raise InvalidTransitionError("The work order cannot take this action.")
+        if action == Action.PROPOSE_COMPLETION and command.note is None:
+            raise BusinessRuleError("Describe the work completed.")
+        order.status, incident.status = work_status, incident_status
+    else:
+        if order.status != "completion_proposed":
+            raise InvalidTransitionError("The work order is not awaiting verification.")
+        if action == Action.DISPUTE and command.note is None:
+            raise BusinessRuleError("Explain why the issue needs more work.")
+        order.status = "verified" if action == Action.VERIFY else "reopened"
+        incident.status = "resolved" if action == Action.VERIFY else "reopened"
+
+    incident.version += 1
+    _event(db, incident, actor_id, action, command.note)
+    db.commit()
+    return get_incident(db, member, incident_id)
