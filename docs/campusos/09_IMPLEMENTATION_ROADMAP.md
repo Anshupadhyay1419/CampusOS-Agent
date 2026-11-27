@@ -26,6 +26,8 @@ Phase numbers identify scope. Prerequisites control execution order. Campus voca
 
 ## Release slices
 
+Phase 1 implementation is documented in [Campus domain and routing](phase-01/IMPLEMENTATION.md). The isolated backend suite passed 513 tests, including 32 added in Phase 1. Independent review is pending. Phase 2 remains gated on that review and explicit approval.
+
 Hackathon MVP: phases 1–6 with deterministic local routing, two or three configurable demo queues and real end-to-end student/staff interaction inside the prototype. Include image suggestions, text fallback, approved internal ticket creation, existing repair-advice patterns and one evaluated demo journey. Prefer names and locations clearly marked as demo data. Add basic audit and privacy requirements during development. An institutional pilot requires verified roles/data, security and restore gates, and the university’s approval for any official service integration.
 
 Long-term work includes resumable agent observability, retrieval and graph reasoning, multimodal ingestion, the digital twin, prediction and optimization. Gate each on evidence quality, user need and operational readiness. Phase 1 should settle taxonomy, controlled location identifiers, scope vocabulary and deterministic routing contracts. Defer schema migrations to Phase 2 and all real outbound connectors until explicitly authorized.
