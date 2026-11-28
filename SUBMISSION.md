@@ -15,8 +15,9 @@ Run the prototype with the [README instructions](README.md#run-locally). The org
 The recorded competition demo runs **2:30** at 1920?1080 with English narration
 and subtitles. It combines a Playwright interaction, earlier application
 captures from the local Gemma run, and a labelled simulated repair workflow.
-The MP4 was exported locally. A public video URL and team details still need
-to be supplied in the organizer form.
+[Download the demo MP4](submission/CampusOS_AI_Demo.mp4) or read the
+[narration](submission/narration.txt) and [subtitles](submission/subtitles.srt).
+The organizer form still requires a YouTube or Google Drive video URL and team details.
 
 The [Vercel frontend preview](https://campusos-agent-frontend.vercel.app)
 serves the landing page and three role sign-in pages. Its backend health check

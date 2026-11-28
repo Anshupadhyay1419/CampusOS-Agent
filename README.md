@@ -10,7 +10,7 @@ CampusOS AI is a Bennett University campus help desk prototype. Students can rep
 
 [Mobile interface](docs/campusos/screenshots/student-mobile.png) / [Recorded Gemma 3 analysis](docs/campusos/screenshots/gemma-analysis.png)
 
-> **Demo status.** Vercel hosts the landing page and three sign-in screens. The hosted API and worker are pending. Run the full workflow locally with the synthetic campus directory. The 2:30 narrated video was exported locally, and the submission guide tracks its public link.
+> **Demo status.** Vercel hosts the landing page and three sign-in screens. The hosted API and worker are pending. Run the full workflow locally with the synthetic campus directory. [Download the 2:30 narrated demo](submission/CampusOS_AI_Demo.mp4).
 
 ## Three portals, one workflow
 
