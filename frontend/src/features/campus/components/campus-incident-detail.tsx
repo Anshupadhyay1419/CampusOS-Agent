@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Camera, MapPin } from "lucide-react";
+import Image from "next/image";
+import { useRef, useState } from "react";
 
 import { campusApi, type Action, type CampusCatalog, type Incident, type Role } from "@/features/campus/api";
 import { API_BASE } from "@/lib/api-client";
@@ -25,6 +27,7 @@ function actionsFor(incident: Incident, role: Role): [Action, string][] {
 export function CampusIncidentDetail({
   path, incident, role, catalog, onChanged,
 }: { path: string; incident: Incident; role: Role; catalog: CampusCatalog; onChanged: () => void }) {
+  const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [department, setDepartment] = useState("");
   const hydrated = useHydrated();
@@ -53,15 +56,15 @@ export function CampusIncidentDetail({
     ? ["triage", "assigned", "in_progress"].includes(incident.status)
     : role === "staff" && ["in_progress", "awaiting_verification"].includes(incident.status);
   return (
-    <article className="campus-panel space-y-5" aria-label="Incident details">
+    <article className="campus-panel obs-incident space-y-5" aria-label="Incident details">
       <div>
-        <p className="campus-status">{humanize(incident.status)}</p>
+        <p className="campus-status" data-state={incident.status}>{humanize(incident.status)}</p>
         <h2 className="mt-2 break-words text-xl font-semibold">{catalog.categories[incident.category] ?? incident.category}</h2>
         <p className="text-xs font-mono">Reference {incident.id.slice(0, 8).toUpperCase()}</p>
-        <p className="break-words text-sm">{incident.location_label}</p>
+        <p className="obs-incident-location"><MapPin size={15} aria-hidden />{incident.location_label}</p>
       </div>
       <p className="whitespace-pre-wrap break-words">{incident.description}</p>
-      <dl className="grid gap-2 text-sm">
+      <dl className="obs-incident-meta">
         <div><dt className="font-semibold">Department</dt><dd>{incident.department_name ?? "Awaiting manual assignment"}</dd></div>
         <div><dt className="font-semibold">Routing</dt><dd>{humanize(incident.routing_outcome.toLowerCase())} · {incident.policy_version}</dd></div>
       </dl>
@@ -94,10 +97,11 @@ export function CampusIncidentDetail({
         <h3 className="font-semibold">Evidence</h3>
         {evidence.isPending && <p>Loading evidence…</p>}
         {evidence.error && <p role="alert">{evidence.error.message}</p>}
-        <ul className="space-y-1 text-sm">
+        <ul className="obs-evidence">
           {evidence.data?.map((photo, index) => (
             <li key={photo.id}>
-              <a className="underline" href={`${API_BASE}${incidentPath}/evidence/${photo.id}`} target="_blank" rel="noreferrer">
+              <a href={`${API_BASE}${incidentPath}/evidence/${photo.id}`} target="_blank" rel="noreferrer">
+                <Image src={`${API_BASE}${incidentPath}/evidence/${photo.id}`} alt="" width={240} height={160} unoptimized />
                 {photo.kind === "report" ? "Reported issue" : "Completed work"} photo {index + 1}
               </a>
             </li>
@@ -105,15 +109,17 @@ export function CampusIncidentDetail({
         </ul>
         {evidence.data?.length === 0 && <p className="text-sm">No photos attached.</p>}
         {mayUpload && (
-          <label className="campus-field">
-            {role === "student" ? "Attach a photo" : "Attach a completion photo"}
-            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={!hydrated || upload.isPending}
+          <div>
+            <button type="button" className="obs-chip" disabled={!hydrated || upload.isPending} onClick={() => picker.current?.click()}>
+              <Camera size={16} aria-hidden />{upload.isPending ? "Uploading photo..." : role === "student" ? "Attach a photo" : "Attach a completion photo"}
+            </button>
+            <input hidden ref={picker} type="file" accept="image/jpeg,image/png,image/webp" disabled={!hydrated || upload.isPending}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) upload.mutate(file);
                 event.target.value = "";
               }} />
-          </label>
+          </div>
         )}
         {upload.error && <p role="alert">{upload.error.message}</p>}
       </section>
@@ -121,9 +127,9 @@ export function CampusIncidentDetail({
         <h3 className="font-semibold">Timeline</h3>
         {timeline.isPending && <p>Loading timeline…</p>}
         {timeline.error && <p role="alert">{timeline.error.message}</p>}
-        <ol className="space-y-2">
+        <ol className="obs-timeline">
           {timeline.data?.map((event) => (
-            <li key={event.version} className="border-l-2 pl-3 text-sm">
+            <li key={event.version} className="obs-event">
               <p className="capitalize">{humanize(event.action)} · {humanize(event.status)}</p>
               {event.note && <p className="break-words">{event.note}</p>}
             </li>

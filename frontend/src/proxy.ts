@@ -12,12 +12,16 @@ const SESSION_COOKIE_NAME = "cp_session";
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isLegacy = /^\/(dashboard|report|complaints|settings)(\/|$)/.test(path);
-  if ((isLegacy || path === "/department") && process.env.CIVIC_LEGACY_UI !== "1") {
-    return NextResponse.redirect(new URL("/campus", request.url));
+  if (process.env.CIVIC_LEGACY_UI !== "1" && (isLegacy || path === "/department")) {
+    return NextResponse.redirect(new URL(path === "/department" ? "/department/workspace" : "/campus", request.url));
   }
   if (request.cookies.has(SESSION_COOKIE_NAME)) return NextResponse.next();
 
-  const loginUrl = new URL("/login", request.url);
+  const signIn = path.startsWith("/admin") || path.startsWith("/studio")
+    ? "/login/admin"
+    : path.startsWith("/department/workspace") ? "/login/department"
+    : path.startsWith("/student") ? "/login/student" : "/login";
+  const loginUrl = new URL(signIn, request.url);
   loginUrl.searchParams.set("next", path + request.nextUrl.search);
   return NextResponse.redirect(loginUrl);
 }

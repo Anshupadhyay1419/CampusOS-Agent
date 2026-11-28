@@ -13,7 +13,12 @@ from app.modules.users.models import User
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # These endpoints create a new session, so there is no existing session to protect yet.
-CSRF_EXEMPT_PATHS = {"/api/v1/auth/login", "/api/v1/auth/register"}
+CSRF_EXEMPT_PATHS = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/login/admin",
+    "/api/v1/auth/login/staff",
+    "/api/v1/auth/register",
+}
 
 
 def get_current_user(request: Request, db: DbSession) -> User:

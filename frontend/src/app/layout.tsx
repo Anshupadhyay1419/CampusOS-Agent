@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 
 import { Providers } from "@/app/providers";
 import "./globals.css";
+import "./obsidian.css";
 
 export const metadata: Metadata = {
   title: {

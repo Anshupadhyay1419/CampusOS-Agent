@@ -1,10 +1,11 @@
+import Image from "next/image";
 ﻿import { Building2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <main className="campus-auth campus-surface">
+    <main className="campus-auth campus-surface obs-public">
       <section className="campus-auth-visual" aria-label="CampusOS AI">
         <Link href="/" className="campus-wordmark"><Building2 aria-hidden size={21} /> CampusOS AI</Link>
         <div className="campus-auth-story">
@@ -12,7 +13,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <h2>From reported<br />to resolved.</h2>
           <p>One place for students, department teams, and administrators.</p>
         </div>
-        <div className="campus-editorial" aria-hidden="true"><div className="campus-structure"><i /><i /><i /><i /><i /><i /></div></div>
+        <div className="campus-editorial" aria-hidden="true"><Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority /></div>
       </section>
       <div className="campus-auth-content">{children}</div>
     </main>

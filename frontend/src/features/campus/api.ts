@@ -6,6 +6,11 @@ export const rolePath: Record<Role, string> = {
   staff: "/department/workspace",
   admin: "/admin",
 };
+export const portalLogin: Record<Role, string> = {
+  student: "/login/student",
+  staff: "/login/department",
+  admin: "/login/admin",
+};
 export type Action = "assign" | "acknowledge" | "start" | "propose_completion" | "verify" | "dispute";
 
 export interface CampusAccess {
@@ -13,6 +18,7 @@ export interface CampusAccess {
   campus_name: string;
   role: Role;
   is_demo: boolean;
+  department_name: string | null;
 }
 
 export interface CampusCatalog {
@@ -80,6 +86,7 @@ export const campusPath = (campusId: string) => `/campus/${campusId}`;
 
 export const campusApi = {
   workspaces: () => api.get<CampusAccess[]>("/campus"),
+  enrollStudent: () => api.post<CampusAccess[]>("/campus/enroll-student"),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
   analyze: (path: string, description: string, photo?: File) => {
@@ -99,6 +106,7 @@ export const campusApi = {
   preview: (path: string, body: object) => api.post<RoutingPreview>(`${path}/routing-preview`, body),
   events: (path: string) => api.get<CampusEvent[]>(`${path}/events`),
   evidence: (path: string) => api.get<CampusEvidence[]>(`${path}/evidence`),
-  addPhoto: (path: string, photo: File) => uploadFile<CampusEvidence>(`${path}/evidence`, photo),
+  addPhoto: (path: string, photo: File, onProgress?: (percent: number) => void) =>
+    uploadFile<CampusEvidence>(`${path}/evidence`, photo, { onProgress }),
   transition: (path: string, body: object) => api.post<Incident>(`${path}/transitions`, body),
 };

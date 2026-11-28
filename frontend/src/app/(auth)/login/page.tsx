@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import Link from "next/link";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoginForm } from "@/features/authentication/components/login-form";
@@ -20,6 +21,11 @@ export default function LoginPage() {
         <Suspense>
           <LoginForm />
         </Suspense>
+        <nav aria-label="Sign-in portals" className="mt-6 flex flex-wrap justify-center gap-3 border-t pt-4 text-sm">
+          <Link className="underline" href="/login/student">Student</Link>
+          <Link className="underline" href="/login/department">Department team</Link>
+          <Link className="underline" href="/login/admin">Administrator</Link>
+        </nav>
       </CardContent>
     </Card>
   );

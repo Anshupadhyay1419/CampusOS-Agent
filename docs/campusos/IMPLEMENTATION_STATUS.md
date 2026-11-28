@@ -37,6 +37,8 @@ With local PostgreSQL, the existing backend virtual environment and frontend dep
 
 The seed command requires simulation-enabled local development and prompts for a password for newly created synthetic users. It preserves existing passwords. From the repository root run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` (or `bash scripts/dev.sh`), then open `http://localhost:3000/`. Use a free backend port such as `-BackendPort 8018` if 8000 is occupied.
 
+There are distinct sign-in pages at `/login/student`, `/login/department`, and `/login/admin`. Department and administrator sign-in require existing active memberships and issue no session on a role mismatch. In simulation, authenticated accounts with no campus membership can enroll only as students of a provisioned demo campus. Existing or revoked memberships are never overwritten by self-enrollment. Production self-enrollment requires a separate institution-approved provisioning flow.
+
 | Role | Synthetic account |
 |---|---|
 | North student | `student@campusos.example` |
@@ -48,6 +50,8 @@ The seed command requires simulation-enabled local development and prompts for a
 Submit a broken furniture report at a North hostel room. Switch accounts to acknowledge the work, start it and request verification. Sign back in as the reporter to verify or reopen. A text-only Wi-Fi report routes to IT. An unclassified report enters administrator triage.
 
 ## Verification
+
+Portal access update (28 November 2026): 26 targeted campus/authentication tests and four isolated desktop/mobile Playwright tests passed. Browser coverage includes self-enrollment with an ordinary account, restricted sign-in denial, role-specific sign-in, and the student-to-department resolution flow. No database migration was required for the update.
 
 - Backend pytest: 518 passed in 57.49 s against isolated `civicpulse_test`. One Windows cache-write warning. Ruff lint and formatting checks passed.
 - The disposable browser-test database upgraded to `campus_agent_runs_v1` and passed the Alembic drift check. The existing local development database received the additive migration.

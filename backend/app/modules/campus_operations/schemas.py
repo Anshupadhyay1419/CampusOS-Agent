@@ -43,6 +43,7 @@ class CampusAccess(DomainContract):
     campus_name: str
     role: Role
     is_demo: bool
+    department_name: str | None = None
 
 
 class DepartmentOption(DomainContract):

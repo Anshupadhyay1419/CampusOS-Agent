@@ -1,12 +1,17 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.core.config import get_settings
 from app.core.database import DbSession
+from app.core.errors import UnauthenticatedError
 from app.core.rate_limit import RateLimit
 from app.modules.auth import service
 from app.modules.auth.cookies import clear_auth_cookies, set_auth_cookies
 from app.modules.auth.dependencies import CurrentUser
 from app.modules.auth.schemas import AuthResponse, LoginRequest, RegisterRequest
+from app.modules.campus_operations.schemas import Role
+from app.modules.campus_operations.service import can_access_portal
 from app.modules.users.schemas import UserRead
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -32,6 +37,26 @@ def register(data: RegisterRequest, request: Request, response: Response, db: Db
 )
 def login(data: LoginRequest, request: Request, response: Response, db: DbSession):
     user = service.authenticate(db, data.email, data.password)
+    token = service.start_session(db, user, request.headers.get("user-agent"))
+    set_auth_cookies(response, token)
+    return AuthResponse(user=UserRead.model_validate(user))
+
+
+@router.post(
+    "/login/{portal}",
+    response_model=AuthResponse,
+    dependencies=[Depends(RateLimit("login", times=10, seconds=60))],
+)
+def portal_login(
+    portal: Literal["admin", "staff"],
+    data: LoginRequest,
+    request: Request,
+    response: Response,
+    db: DbSession,
+):
+    user = service.authenticate(db, data.email, data.password)
+    if not can_access_portal(db, user.id, Role(portal)):
+        raise UnauthenticatedError("This account is not authorized for this portal.")
     token = service.start_session(db, user, request.headers.get("user-agent"))
     set_auth_cookies(response, token)
     return AuthResponse(user=UserRead.model_validate(user))

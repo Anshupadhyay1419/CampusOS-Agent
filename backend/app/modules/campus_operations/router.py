@@ -37,6 +37,11 @@ def workspaces(user: CurrentUser, db: DbSession):
     return service.memberships(db, user.id)
 
 
+@router.post("/enroll-student", response_model=list[CampusAccess])
+def enroll_student(user: CurrentUser, db: DbSession):
+    return service.enroll_demo_student(db, user.id)
+
+
 @router.post(
     "/{campus_id}/analysis",
     response_model=perception.PerceptionRead,

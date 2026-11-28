@@ -1,25 +1,33 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Bell, Building2, ClipboardList, House, LogOut, Moon, Plus, Sparkles, Sun } from "lucide-react";
+import { ArrowUpRight, ClipboardList, Radio } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useCurrentUser, useLogout } from "@/features/authentication/hooks";
-import { campusApi, campusPath, rolePath, type CampusAccess, type Role } from "@/features/campus/api";
+import { campusApi, campusPath, portalLogin, rolePath, type CampusAccess, type Role } from "@/features/campus/api";
 import { CampusIncidentDetail } from "@/features/campus/components/campus-incident-detail";
 import { CampusReport } from "@/features/campus/components/campus-report";
+import { ObsidianShell, workspaceLink, type CampusView } from "@/features/campus/components/obsidian-shell";
 import { useHydrationSafeQuery } from "@/lib/hydration";
 import { isApiError } from "@/lib/api-client";
 
 const labels = { student: "Student portal", staff: "Department operations", admin: "Command center" };
+const descriptions = {
+  student: "Report a campus issue, follow its progress, and verify the repair.",
+  staff: "Review your department queue and record updates on assigned work.",
+  admin: "Review campus activity and assign incidents that need manual triage.",
+};
 
 function CampusQueue({
-  workspace, selected, onSelect,
-}: { workspace: CampusAccess; selected: string | null; onSelect: (id: string) => void }) {
+  workspace, selected, onSelect, view,
+}: { workspace: CampusAccess; selected: string | null; onSelect: (id: string, result?: string) => void; view: CampusView }) {
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("");
+  const [triageOnly, setTriageOnly] = useState(false);
   const path = campusPath(workspace.campus_id);
   const catalog = useHydrationSafeQuery(useQuery({
     queryKey: ["campus", path, "catalog"], queryFn: () => campusApi.catalog(path),
@@ -47,23 +55,50 @@ function CampusQueue({
     mutationFn: (id?: string) => campusApi.markRead(path, id),
     onSuccess: () => { void notices.refetch(); },
   });
-  const active = selected ? detail.data : queue.data?.[0];
+  const active = selected ? detail.data : undefined;
   const rows = queue.data?.filter((incident) =>
-    `${incident.description} ${incident.location_label} ${incident.status}`.toLowerCase().includes(filter.toLowerCase())
+    (!triageOnly || incident.status === "triage")
+    && `${incident.description} ${incident.location_label} ${incident.status}`.toLowerCase().includes((workspace.role === "student" && view === "overview" ? "" : filter).toLowerCase())
   );
   const totals = summary.data;
   return (
-    <div className="campus-workspace-content">
-      {totals && <dl className="campus-status-strip" aria-label="Campus incident counts">
+    <div className="campus-workspace-content obs-content">
+      {workspace.role === "student" && view === "overview" && (
+        <section className="obs-banner" aria-label="Campus overview">
+          <Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 1100px" priority />
+          <div className="obs-banner-copy"><span className="obs-banner-tag"><Radio size={14} aria-hidden /> {workspace.campus_name}</span>
+            <h2>A better campus<br />starts with you.</h2>
+            <p>Report a problem and follow it through to resolution.</p>
+          </div>
+          <a className="obs-photo-credit" href="https://commons.wikimedia.org/wiki/File:EPFL_Rolex_Learning_Center_@_EPFL_@_Lausanne_(36086211384).jpg">EPFL, Lausanne · Photo credit</a>
+        </section>
+      )}
+      {view === "overview" && totals && <dl className="campus-status-strip obs-metrics" aria-label="Campus incident counts">
         <div><dt>Open</dt><dd>{Object.entries(totals).reduce((sum, [status, count]) => status === "resolved" ? sum : sum + count, 0)}</dd></div>
         <div><dt>{workspace.role === "admin" ? "Needs assignment" : "Awaiting verification"}</dt><dd>{totals[workspace.role === "admin" ? "triage" : "awaiting_verification"] ?? 0}</dd></div>
         <div><dt>Resolved</dt><dd>{totals.resolved ?? 0}</dd></div>
       </dl>}
+      {workspace.role === "admin" && view === "overview" && totals && (
+        <section className="campus-panel obs-distribution" aria-labelledby="status-distribution">
+          <h2 id="status-distribution" className="text-lg font-semibold">Incident status distribution</h2>
+          <ul>
+            {Object.entries(totals).map(([status, count]) => (
+              <li key={status}>
+                <span>{status.replaceAll("_", " ")}</span>
+                <meter min={0} max={Math.max(1, ...Object.values(totals))} value={count}
+                  aria-label={`${status.replaceAll("_", " ")} incidents`} />
+                <strong>{count}</strong>
+              </li>
+            ))}
+          </ul>
+          {Object.keys(totals).length === 0 && <p>No incidents to chart yet.</p>}
+        </section>
+      )}
       {summary.error && <p role="alert">{summary.error.message}</p>}
-      {workspace.role === "student" && catalog.data && (
+      {workspace.role === "student" && catalog.data && (view === "overview" || view === "report") && (
         <section id="report" aria-label="Report an issue">
-          <CampusReport path={path} catalog={catalog.data} onSubmitted={(incident) => {
-            onSelect(incident.id);
+          <CampusReport path={path} catalog={catalog.data} onSubmitted={(incident, photoFailed) => {
+            onSelect(incident.id, photoFailed ? 'partial' : 'complete');
             setOffset(0);
             void queue.refetch();
             void notices.refetch();
@@ -71,11 +106,12 @@ function CampusQueue({
           }} />
         </section>
       )}
-      <div className="campus-queue-layout">
+      {(view === "overview" || view === "requests" || view === "updates" || view === "incident") &&
+      <div className="obs-queue-layout" data-view={view} data-portal={workspace.role}>
       <div className="space-y-5 min-w-0">
         {catalog.isPending && <p role="status">Loading campus catalog…</p>}
         {catalog.error && <div role="alert">{catalog.error.message} <button type="button" className="underline" onClick={() => void catalog.refetch()}>Retry</button></div>}
-        <details id="updates" className="campus-panel space-y-3">
+        {(view === "overview" || view === "updates" || view === "incident") && <details id="updates" className="campus-panel obs-updates space-y-3" open={view === "updates" ? true : undefined}>
           <summary className="cursor-pointer font-semibold">
             Campus updates{notices.data ? ` (${notices.data.filter((item) => !item.is_read).length} unread shown)` : ""}
           </summary>
@@ -89,7 +125,7 @@ function CampusQueue({
           <ul className="space-y-2">
             {notices.data?.map((item) => (
               <li key={item.id} className="flex flex-wrap justify-between gap-2 text-sm">
-                <Link className="underline capitalize" href={`${rolePath[workspace.role]}?campus=${workspace.campus_id}&incident=${item.incident_id}#incident-detail`}>
+                <Link className="underline capitalize" href={`${workspaceLink(workspace.role, workspace.campus_id, "incident")}&incident=${item.incident_id}`}>
                   {item.action.replaceAll("_", " ")} · {item.status.replaceAll("_", " ")}
                 </Link>
                 {item.is_read ? <span>Read</span> : (
@@ -98,28 +134,34 @@ function CampusQueue({
               </li>
             ))}
           </ul>
-        </details>
-        <section id="incidents" className="campus-panel space-y-3" aria-label="Campus incident queue">
+        </details>}
+        {(view === "overview" || view === "requests" || (view === "incident" && workspace.role !== "student")) && <section id="incidents" className="campus-panel obs-requests space-y-3" aria-label="Campus incident queue">
           <div className="flex items-center gap-2">
-            <ClipboardList className="size-5" aria-hidden />
-            <h2 className="text-lg font-semibold">{workspace.role === "student" ? "My incidents" : workspace.role === "staff" ? "Assigned work" : "Campus incidents"}</h2>
+            <ClipboardList className="size-4" aria-hidden />
+            <h2 className="text-lg font-semibold">{workspace.role === "student" ? view === "overview" ? "Recent requests" : "My requests" : workspace.role === "staff" ? "Assigned work" : "Campus incidents"}</h2>
+            {workspace.role === "student" && view === "overview" && <Link className="obs-more" href={workspaceLink(workspace.role,workspace.campus_id,"requests")}>View all <ArrowUpRight size={14} aria-hidden /></Link>}
           </div>
-          <label className="campus-field">Filter this page
+          {workspace.role === "admin" && (
+            <button type="button" className="campus-outline" aria-pressed={triageOnly}
+              onClick={() => setTriageOnly(!triageOnly)}>{triageOnly ? "Show all on this page" : "Show triage on this page"}</button>
+          )}
+          {(workspace.role !== "student" || view !== "overview") && <label className="campus-field">Filter this page
             <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Location, issue or status" />
-          </label>
+          </label>}
           {queue.isPending && <p role="status">Loading incidents…</p>}
           {queue.error && <div role="alert">{queue.error.message} <button type="button" className="underline" onClick={() => void queue.refetch()}>Retry</button></div>}
           {queue.data?.length === 0 && <p>No incidents on this page.</p>}
           {!!queue.data?.length && rows?.length === 0 && <p>No incidents match the filter.</p>}
           <ul className="space-y-2">
-            {rows?.map((incident) => (
+            {(workspace.role === "student" && view === "overview" ? rows?.slice(0, 4) : rows)?.map((incident) => (
               <li key={incident.id}>
-                <button type="button" className="campus-queue-item" aria-pressed={active?.id === incident.id} onClick={() => onSelect(incident.id)}>
+                <button type="button" className="campus-queue-item obs-request" aria-pressed={active?.id === incident.id} onClick={() => onSelect(incident.id)}>
+                  <span className="obs-request-icon"><ClipboardList size={16} aria-hidden /></span>
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{catalog.data?.categories[incident.category] ?? incident.category}</span>
-                    <span className="block truncate text-xs">{incident.location_label}</span>
+                    <span className="block truncate text-xs">{incident.location_label}{incident.department_name && ` · ${incident.department_name}`}</span>
                   </span>
-                  <span className="campus-status">{incident.status.replaceAll("_", " ")}</span>
+                  <span className="campus-status" data-state={incident.status}>{incident.status.replaceAll("_", " ")}</span>
                 </button>
               </li>
             ))}
@@ -130,7 +172,7 @@ function CampusQueue({
               <button type="button" disabled={queue.data?.length !== 50} className="underline disabled:opacity-40" onClick={() => setOffset(offset + 50)}>Next</button>
             </div>
           )}
-        </section>
+        </section>}
       </div>
       {selected && detail.error && <p role="alert">{detail.error.message}</p>}
       {selected && detail.isPending && <p role="status">Loading incident…</p>}
@@ -145,7 +187,7 @@ function CampusQueue({
           }} />
         </div>
       )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -186,53 +228,57 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
   const user = useCurrentUser();
   const logout = useLogout();
   const access = useHydrationSafeQuery(useQuery({
-    queryKey: ["campus", "workspaces"], queryFn: campusApi.workspaces,
+    queryKey: ["campus", "workspaces", role ?? "entry"],
+    queryFn: async () => {
+      const memberships = await campusApi.workspaces();
+      if (memberships.length || (role && role !== "student")) return memberships;
+      try {
+        return await campusApi.enrollStudent();
+      } catch (error) {
+        if (isApiError(error, 404)) return memberships;
+        throw error;
+      }
+    },
   }));
   const allowed = access.data?.filter((entry) => !role || entry.role === role);
   const workspace = allowed?.find((entry) => entry.campus_id === campus) ?? allowed?.[0];
   const alternate = access.data?.find((entry) => entry.campus_id === campus) ?? access.data?.[0];
   useEffect(() => {
     if (isApiError(access.error, 401)) {
-      router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-    } else if ((!role || !workspace) && alternate) {
+      router.replace(`${role ? portalLogin[role] : "/login"}?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    } else if (!role && alternate) {
       const suffix = search.toString();
       router.replace(`${rolePath[alternate.role]}${suffix ? `?${suffix}` : ""}`);
     }
-  }, [access.error, alternate, role, router, search, workspace]);
+  }, [access.error, alternate, role, router, search]);
   const incident = search.get("incident");
   const selected = incident && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(incident)
     ? incident : null;
+  const tab = search.get("view");
+  const view: CampusView = selected ? "incident" : tab === "updates" || tab === "requests" ||
+    (tab === "report" && role === "student") ? tab : "overview";
   return (
-    <div className="campus-shell campus-surface" data-theme={dark ? "dark" : "light"}>
-      <aside className="campus-rail">
-        <Link className="campus-wordmark" href="/"><Building2 aria-hidden size={21} /> CampusOS AI</Link>
-        <nav aria-label="Campus workspace">
-          <Link href={studio ? "/admin" : "#overview"}><House aria-hidden size={17} /> Overview</Link>
-          {workspace?.role === "student" && <a href="#report"><Plus aria-hidden size={17} /> Report</a>}
-          {!studio && <><a href="#incidents"><ClipboardList aria-hidden size={17} /> Incidents</a>
-          <a href="#updates"><Bell aria-hidden size={17} /> Updates</a></>}
-          {workspace?.role === "admin" && <Link href={`/studio/agents?campus=${workspace.campus_id}`}><Sparkles aria-hidden size={17} /> Agent Studio</Link>}
-        </nav>
-        <button className="campus-outline campus-signout" type="button" disabled={logout.isPending}
-          onClick={() => logout.mutate(undefined, { onSuccess: () => router.replace("/login") })}>
-          <LogOut aria-hidden size={15} /> Sign out
-        </button>
+    <ObsidianShell role={role ?? alternate?.role ?? "student"} view={view}
+      title={workspace?.department_name ?? (role ? labels[role] : "Campus operations")}
+      campus={workspace?.campus_id ?? ""} person={user.data?.name} dark={dark}
+      onTheme={() => setDark(!dark)} signingOut={logout.isPending} studio={studio}
+      onLogout={() => logout.mutate(undefined, { onSuccess: () => router.replace(role ? portalLogin[role] : "/login") })}>
+      <header className="obs-page-header">
+        <h1>{studio ? "Agent Studio" : view === "report" ? "New report" : view === "updates" ? "Notifications" :
+          view === "requests" ? (role === "staff" ? "Work orders" : "Incidents") :
+          view === "incident" ? "Incident record" :
+          workspace?.role === "student" && user.data ? `Welcome, ${user.data.name.split(" ")[0]}` :
+          role ? labels[role] : "Campus operations"}</h1>
+        {workspace && view === "overview" && !studio && <p>{workspace.department_name ?? descriptions[workspace.role]}</p>}
         {logout.error && <p role="alert">{logout.error.message}</p>}
-      </aside>
-      <main className="campus-main" id="overview">
-      <header className="campus-header">
-        <div className="min-w-0">
-          {workspace && <p className="campus-eyebrow">{labels[workspace.role]}</p>}
-          <h1 className="campus-work-title">{studio ? "Agent Studio" : workspace?.role === "student" && user.data ? `Welcome, ${user.data.name.split(" ")[0]}` : workspace ? labels[workspace.role] : "Campus operations"}</h1>
-          {workspace && <p className="mt-1 text-sm">{workspace.campus_name}{workspace.is_demo && " · Synthetic demo"}</p>}
-        </div>
-        <button type="button" className="campus-button" onClick={() => setDark(!dark)} aria-label={dark ? "Use light theme" : "Use dark theme"}>
-          {dark ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
-        </button>
       </header>
       {access.isPending && <p role="status">Loading campus access…</p>}
       {access.error && <div role="alert">{access.error.message} <button className="underline" type="button" onClick={() => void access.refetch()}>Retry</button></div>}
-      {access.data?.length === 0 && <p className="campus-panel">This account has no campus membership. Contact your campus administrator.</p>}
+      {access.data && role && !workspace && <section className="campus-panel space-y-3">
+        <p>This account does not have access to this portal.</p>
+        {alternate && <Link className="campus-outline" href={rolePath[alternate.role]}>Open your {labels[alternate.role].toLowerCase()}</Link>}
+      </section>}
+      {access.data?.length === 0 && (!role || role === "student") && <p className="campus-panel">Student enrollment is unavailable here. Contact your campus administrator.</p>}
       {!!allowed && allowed.length > 1 && (
         <label className="campus-field max-w-sm">Campus
           <select value={workspace?.campus_id} onChange={(event) => router.replace(`${workspace ? rolePath[workspace.role] : "/campus"}?campus=${encodeURIComponent(event.target.value)}`, { scroll: false })}>
@@ -241,10 +287,15 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
         </label>
       )}
       {studio && workspace && <AgentStudio path={campusPath(workspace.campus_id)} />}
+      {view === "incident" && workspace?.role === "student" && search.get("submitted") && (
+        <div role="status" className="campus-panel obs-submit-result">
+          <p>Report submitted.</p>
+          {search.get("submitted") === "partial" && <p>Some photos could not be saved. You can retry from the incident.</p>}
+        </div>
+      )}
       {!studio && role && workspace && <CampusQueue key={workspace.campus_id} workspace={workspace}
-        selected={selected}
-        onSelect={(id) => router.replace(`${rolePath[workspace.role]}?campus=${workspace.campus_id}&incident=${id}`, { scroll: false })} />}
-      </main>
-    </div>
+        selected={selected} view={view}
+        onSelect={(id, result) => router.push(`${workspaceLink(workspace.role, workspace.campus_id, "incident")}&incident=${id}${result ? `&submitted=${result}` : ''}`)} />}
+    </ObsidianShell>
   );
 }

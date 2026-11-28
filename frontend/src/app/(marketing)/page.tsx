@@ -1,9 +1,10 @@
+import Image from "next/image";
 ﻿import Link from "next/link";
 import { ArrowDown, ArrowRight, Building2, ClipboardCheck, Route } from "lucide-react";
 
 export default function HomePage() {
   return (
-    <div className="campus-landing campus-surface">
+    <div className="campus-landing campus-surface obs-public">
       <header className="campus-public-nav">
         <Link href="/" className="campus-wordmark"><Building2 aria-hidden size={21} /> CampusOS AI</Link>
         <nav aria-label="Platform" className="campus-public-links">
@@ -23,7 +24,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="campus-editorial" aria-hidden="true">
-            <div className="campus-structure"><i /><i /><i /><i /><i /><i /></div>
+            <Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority />
           </div>
         </section>
         <section id="platform" className="campus-platform">

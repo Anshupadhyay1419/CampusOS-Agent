@@ -6,6 +6,7 @@ from sqlalchemy import Select, and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
 from app.modules.campus_operations.configuration import current_configuration
 from app.modules.campus_operations.models import (
@@ -13,6 +14,7 @@ from app.modules.campus_operations.models import (
     CampusIncidentEvent,
     CampusMembership,
     CampusNoticeReceipt,
+    CampusPolicySnapshot,
     CampusSite,
     CampusWorkOrder,
     OperationsDepartment,
@@ -30,6 +32,7 @@ from app.modules.campus_operations.schemas import (
 from app.modules.incidents.contracts import IncidentReportInput
 from app.modules.routing.contracts import RoutingDecision, RoutingOutcome
 from app.modules.routing.service import route_report
+from app.modules.users.models import User
 
 Records = tuple[CampusIncident, CampusWorkOrder | None, OperationsDepartment | None]
 
@@ -42,17 +45,62 @@ STAFF_TRANSITIONS = {
 
 def memberships(db: Session, user_id: UUID) -> list[CampusAccess]:
     rows = db.execute(
-        select(CampusMembership, CampusSite)
+        select(CampusMembership, CampusSite, OperationsDepartment.name)
         .join(CampusSite, CampusSite.id == CampusMembership.campus_id)
+        .outerjoin(
+            OperationsDepartment,
+            and_(
+                OperationsDepartment.campus_id == CampusMembership.campus_id,
+                OperationsDepartment.id == CampusMembership.department_id,
+                OperationsDepartment.active.is_(True),
+            ),
+        )
         .where(CampusMembership.user_id == user_id, CampusMembership.active.is_(True))
         .order_by(CampusSite.name, CampusSite.id)
     )
     return [
         CampusAccess(
-            campus_id=site.id, campus_name=site.name, role=Role(member.role), is_demo=site.is_demo
+            campus_id=site.id,
+            campus_name=site.name,
+            role=Role(member.role),
+            is_demo=site.is_demo,
+            department_name=department_name,
         )
-        for member, site in rows
+        for member, site, department_name in rows
+        if member.role != Role.STAFF or department_name is not None
     ]
+
+
+def enroll_demo_student(db: Session, user_id: UUID) -> list[CampusAccess]:
+    settings = get_settings()
+    if settings.is_production or not settings.enable_simulation:
+        raise NotFoundError("Student self-enrollment is unavailable for this campus.")
+    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    existing = db.scalar(
+        select(CampusMembership.user_id).where(CampusMembership.user_id == user_id).limit(1)
+    )
+    if existing is not None:
+        return memberships(db, user_id)
+    campus = db.scalar(
+        select(CampusSite)
+        .where(
+            CampusSite.is_demo.is_(True),
+            select(CampusPolicySnapshot.campus_id)
+            .where(CampusPolicySnapshot.campus_id == CampusSite.id)
+            .exists(),
+        )
+        .order_by(CampusSite.name, CampusSite.id)
+        .limit(1)
+    )
+    if campus is None:
+        raise NotFoundError("The demo campus has not been provisioned.")
+    db.add(CampusMembership(campus_id=campus.id, user_id=user_id, role=Role.STUDENT, active=True))
+    db.commit()
+    return memberships(db, user_id)
+
+
+def can_access_portal(db: Session, user_id: UUID, role: Role) -> bool:
+    return any(access.role == role for access in memberships(db, user_id))
 
 
 def require_membership(

@@ -8,7 +8,7 @@ from app.modules.campus_operations.configuration import validate_publication
 from app.modules.routing.contracts import RoutingConfiguration
 from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
 from scripts.seed_campus import seed_campus
-from tests.conftest import csrf_headers, make_image
+from tests.conftest import csrf_headers, make_image, register
 
 DEMO_PASSWORD = "FixturePassword123"
 
@@ -216,3 +216,43 @@ def test_perception_is_advisory_and_history_is_admin_scoped(client, db):
     assert {run["error_code"] for run in runs} == {None, "TIMEOUT"}
     assert all("result" not in run for run in runs)
     assert client.get(f"/api/v1/campus/{SOUTH.id}/agent-runs").status_code == 404
+
+
+def test_public_account_can_enroll_only_as_student(client, db, monkeypatch):
+    from app.core.config import get_settings
+
+    seed_campus(db, DEMO_PASSWORD)
+    monkeypatch.setattr(get_settings(), "enable_simulation", True)
+    assert register(client).status_code == 201
+    assert client.get("/api/v1/campus").json() == []
+    endpoint = "/api/v1/campus/enroll-student"
+    assert client.post(endpoint).status_code == 403
+    first = client.post(endpoint, headers=csrf_headers(client))
+    assert first.status_code == 200, first.text
+    assert [item["role"] for item in first.json()] == ["student"]
+    assert first.json() == client.post(endpoint, headers=csrf_headers(client)).json()
+    assert _submit(client).status_code == 201
+    assert client.get(f"/api/v1/campus/{NORTH.id}/agent-runs").status_code == 404
+
+
+def test_restricted_login_requires_preassigned_role(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    for portal, account in (
+        ("admin", "student"),
+        ("staff", "student"),
+        ("admin", "facilities"),
+        ("staff", "admin"),
+    ):
+        response = client.post(
+            f"/api/v1/auth/login/{portal}",
+            json={"email": f"{account}@campusos.example", "password": DEMO_PASSWORD},
+        )
+        assert response.status_code == 401, response.text
+        assert "set-cookie" not in response.headers
+    for portal, account in (("admin", "admin"), ("staff", "facilities")):
+        response = client.post(
+            f"/api/v1/auth/login/{portal}",
+            json={"email": f"{account}@campusos.example", "password": DEMO_PASSWORD},
+        )
+        assert response.status_code == 200, response.text
+        assert "set-cookie" in response.headers
