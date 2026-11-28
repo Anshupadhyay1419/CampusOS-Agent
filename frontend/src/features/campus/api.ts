@@ -11,7 +11,7 @@ export const portalLogin: Record<Role, string> = {
   staff: "/login/department",
   admin: "/login/admin",
 };
-export type Action = "assign" | "acknowledge" | "start" | "propose_completion" | "verify" | "dispute";
+export type Action = "assign" | "acknowledge" | "start" | "propose_completion" | "verify" | "dispute" | "request_clarification" | "respond_clarification" | "cancel";
 
 export interface CampusAccess {
   campus_id: string;
@@ -123,6 +123,7 @@ export interface AgentRun {
   status: string;
   used_image: boolean;
   error_code: string | null;
+  steps: { node: string; status: "running" | "completed" | "failed"; attempt: number; at: string }[];
   started_at: string;
   updated_at: string;
 }
@@ -148,6 +149,16 @@ export const campusApi = {
   publishKnowledge: (path: string, data: { title: string; body: string; source_url: string | null }) =>
     api.post<KnowledgeCitation>(`${path}/knowledge/documents`, data),
   retireKnowledge: (path: string, id: string) => api.delete<void>(`${path}/knowledge/documents/${id}`),
+  adminConfiguration: (path: string) => api.get<{ version: string; departments: unknown[]; policies: unknown[] }>(`${path}/admin-configuration`),
+  publishConfiguration: (path: string, body: object) => api.put<{ version: string }>(`${path}/admin-configuration`, body),
+  previewConfiguration: (path: string, body: object) => api.post<RoutingPreview>(`${path}/admin-configuration/preview`, body),
+  searchDirectory: (path: string, term: string) => api.get<{
+    id: string; kind: "asset" | "department" | "guidance"; title: string; detail: string;
+  }[]>(`${path}/directory-search?q=${encodeURIComponent(term)}`),
+  assetHistory: (path: string, asset: string) => api.get<{
+    name: string; kind: string; location: string;
+    reports: { id: string; category: string; location_label: string; status: string }[];
+  }>(`${path}/assets/${asset}/history`),
   searchIncidents: (path: string, term: string) => api.get<{
     id: string; category: string; location_label: string; status: string;
   }[]>(`${path}/search?q=${encodeURIComponent(term)}`),

@@ -53,7 +53,14 @@ export function CampusIncidentDetail({
     onSuccess: () => { void evidence.refetch(); },
   });
   const advice = useMutation({ mutationFn: () => campusApi.repairAdvice(incidentPath) });
-  const actions = actionsFor(incident, role);
+  const pendingClarification = timeline.data?.[0]?.action === "request_clarification";
+  const actions: [Action, string][] = pendingClarification ? (role === "student" ? [["respond_clarification", "Send clarification"]] : []) : actionsFor(incident, role);
+  if (!pendingClarification && role === "staff" && ["assigned", "acknowledged", "in_progress", "reopened"].includes(incident.work_status ?? "")) {
+    actions.push(["request_clarification", "Request clarification"]);
+  }
+  if (role === "student" && (incident.status === "triage" || incident.work_status === "assigned")) {
+    actions.push(["cancel", "Cancel report"]);
+  }
   const mayUpload = role === "student"
     ? ["triage", "assigned", "in_progress"].includes(incident.status)
     : role === "staff" && ["in_progress", "awaiting_verification"].includes(incident.status);
@@ -90,6 +97,7 @@ export function CampusIncidentDetail({
         <div><dt className="font-semibold">Department</dt><dd>{incident.department_name ?? "Awaiting manual assignment"}</dd></div>
         <div><dt className="font-semibold">Routing</dt><dd>{humanize(incident.routing_outcome.toLowerCase())} · {incident.policy_version}</dd></div>
       </dl>
+      {pendingClarification && <p role="status">Waiting for the student to answer a clarification request.</p>}
       {actions.length > 0 && (
         <fieldset disabled={!hydrated || transition.isPending} className="grid gap-3">
           {actions.some(([action]) => action === "assign") ? (
@@ -99,7 +107,7 @@ export function CampusIncidentDetail({
                 {catalog.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
-          ) : actions.some(([action]) => ["propose_completion", "dispute"].includes(action)) && (
+          ) : actions.some(([action]) => ["propose_completion", "dispute", "request_clarification", "respond_clarification"].includes(action)) && (
             <label className="campus-field">Work or verification notes
               <textarea value={note} maxLength={2000} rows={3} onChange={(event) => setNote(event.target.value)} />
             </label>
@@ -108,8 +116,8 @@ export function CampusIncidentDetail({
             {actions.map(([action, label]) => (
               <button key={action} className="campus-button" type="button" disabled={
                 (action === "assign" && !department)
-                || (["propose_completion", "dispute"].includes(action) && !note.trim())
-              } onClick={() => transition.mutate(action)}>{label}</button>
+                || (["propose_completion", "dispute", "request_clarification", "respond_clarification"].includes(action) && !note.trim())
+              } onClick={() => { if (action !== "cancel" || window.confirm("Cancel this report?")) transition.mutate(action); }}>{label}</button>
             ))}
           </div>
         </fieldset>

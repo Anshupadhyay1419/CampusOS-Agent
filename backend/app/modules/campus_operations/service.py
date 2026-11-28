@@ -25,7 +25,9 @@ from app.modules.campus_operations.models import (
 )
 from app.modules.campus_operations.schemas import (
     Action,
+    AssetHistory,
     CampusAccess,
+    DirectoryHit,
     EventRead,
     ExplorerRead,
     IncidentRead,
@@ -245,6 +247,75 @@ def search_incidents(db: Session, member: CampusMembership, term: str) -> list[I
     ]
 
 
+def search_directory(db: Session, member: CampusMembership, term: str) -> list[DirectoryHit]:
+    from app.modules.campus_operations.knowledge import retrieve
+
+    catalog, config = current_configuration(db, member.campus_id)
+    needle = term.casefold().strip()
+    assets = [
+        DirectoryHit(kind="asset", id=item.id, title=item.name, detail=item.kind)
+        for item in catalog.assets
+        if item.active
+        and item.location.campus_id == member.campus_id
+        and (needle in item.name.casefold() or needle in item.kind.casefold())
+    ][:5]
+    departments = [
+        DirectoryHit(kind="department", id=item.id, title=item.name, detail="Campus department")
+        for item in config.departments
+        if item.active
+        and needle in item.name.casefold()
+        and (member.role != Role.STAFF or item.id == member.department_id)
+    ][:5]
+    sources = [
+        DirectoryHit(kind="guidance", id=item.id, title=item.title, detail=item.excerpt)
+        for item in retrieve(db, member.campus_id, member.user_id, term)
+    ]
+    return assets + departments + sources
+
+
+def asset_history(db: Session, member: CampusMembership, asset_id: UUID) -> AssetHistory:
+    catalog, _ = current_configuration(db, member.campus_id)
+    item = next(
+        (
+            asset
+            for asset in catalog.assets
+            if asset.id == asset_id
+            and asset.location.campus_id == member.campus_id
+            and asset.active
+        ),
+        None,
+    )
+    if item is None:
+        raise NotFoundError("Campus asset not found.")
+    names = {
+        record.id: record.name
+        for group in (catalog.campuses, catalog.buildings, catalog.floors, catalog.rooms)
+        for record in group
+    }
+    rows = db.execute(
+        _scoped_records(member)
+        .where(CampusIncident.asset_id == asset_id)
+        .order_by(CampusIncident.created_at.desc(), CampusIncident.id)
+        .limit(25)
+    )
+    labels = read_catalog(db, member.campus_id, include_departments=False).categories
+    return AssetHistory(
+        id=item.id,
+        name=item.name,
+        kind=item.kind,
+        location=" / ".join(names[value] for value in item.location.path),
+        reports=[
+            IncidentSearchHit(
+                id=incident.id,
+                category=labels.get(incident.category, incident.category),
+                location_label=incident.location_label,
+                status=incident.status,
+            )
+            for incident, _, _ in rows
+        ],
+    )
+
+
 def review_insights(
     db: Session, campus_id: UUID, user_id: UUID, report: IncidentReportInput
 ) -> ReviewInsights:
@@ -314,7 +385,7 @@ def explore(db: Session, campus_id: UUID, user_id: UUID, location_id: UUID | Non
             CampusIncident.category,
             building_id,
             func.count(),
-            func.count().filter(CampusIncident.status != "resolved"),
+            func.count().filter(CampusIncident.status.notin_(("resolved", "cancelled"))),
         )
         .where(
             CampusIncident.campus_id == campus_id,
@@ -492,6 +563,7 @@ def submit(
             raise ConflictError("This submission ID was used for a different report.")
         return get_incident(db, member, existing.id)
 
+    db.execute(select(CampusSite.id).where(CampusSite.id == campus_id).with_for_update(read=True))
     catalog, config = current_configuration(db, campus_id)
     decision = route_report(IncidentReportInput.model_validate(payload), catalog, config)
     if decision.outcome == RoutingOutcome.INVALID_INPUT:
@@ -578,14 +650,50 @@ def transition(
         Role.ADMIN
         if action == Action.ASSIGN
         else Role.STAFF
-        if action in STAFF_TRANSITIONS
+        if action in STAFF_TRANSITIONS or action == Action.REQUEST_CLARIFICATION
         else Role.STUDENT
     )
     member = require_membership(db, campus_id, actor_id, role, lock=True)
     incident, order, _ = _record(db, member, incident_id, lock=True)
     if incident.version != command.version:
         raise ConflictError("This incident changed. Refresh and try again.")
-    if action == Action.ASSIGN:
+    pending_clarification = (
+        db.scalar(
+            select(CampusIncidentEvent.action).where(
+                CampusIncidentEvent.campus_id == campus_id,
+                CampusIncidentEvent.incident_id == incident.id,
+                CampusIncidentEvent.version == incident.version,
+            )
+        )
+        == Action.REQUEST_CLARIFICATION
+    )
+    if action == Action.CANCEL:
+        if not (
+            incident.status == "triage"
+            or (incident.status == "assigned" and order is not None and order.status == "assigned")
+        ):
+            raise InvalidTransitionError("A report can only be cancelled before work is accepted.")
+        incident.status = "cancelled"
+        if order is not None:
+            order.status = "cancelled"
+    elif action in {Action.REQUEST_CLARIFICATION, Action.RESPOND_CLARIFICATION}:
+        if order is None or order.status not in {
+            "assigned",
+            "acknowledged",
+            "in_progress",
+            "reopened",
+        }:
+            raise InvalidTransitionError("Clarification is only available on active work orders.")
+        if pending_clarification != (action == Action.RESPOND_CLARIFICATION):
+            raise InvalidTransitionError("There is no matching clarification action available.")
+        if command.note is None:
+            raise BusinessRuleError("Enter a clarification question or response.")
+    elif pending_clarification:
+        raise InvalidTransitionError("Wait for the student to answer the clarification request.")
+    elif action == Action.ASSIGN:
+        db.execute(
+            select(CampusSite.id).where(CampusSite.id == campus_id).with_for_update(read=True)
+        )
         department = db.scalar(
             select(OperationsDepartment).where(
                 OperationsDepartment.campus_id == campus_id,

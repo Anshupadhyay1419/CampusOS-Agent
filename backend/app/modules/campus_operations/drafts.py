@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.errors import AIUnavailableError, BusinessRuleError, ConflictError, NotFoundError
 from app.integrations.ai_providers.base import AIProvider
 from app.modules.campus.contracts import DomainContract
-from app.modules.campus_operations import perception
+from app.modules.campus_operations import perception, workflow
 from app.modules.campus_operations.models import CampusReportDraft
 from app.modules.campus_operations.schemas import Role
 from app.modules.campus_operations.service import preview_routing, require_membership
@@ -359,15 +359,16 @@ def run_next_analysis(db: Session, provider: AIProvider, *, slot: JobSlot = "job
     try:
         if slot == "writing_job":
             report = IncidentReportInput.model_validate(writing_input["report"])
-            decision = preview_routing(db, campus_id, user_id, report)
-            if (
-                decision.recommended_department is None
-                or str(decision.recommended_department.id) != writing_input["department_id"]
-                or decision.policy_version != writing_input["policy_version"]
-            ):
-                raise BusinessRuleError("Campus routing has changed.")
-            result = perception.draft_language(
-                db, provider, campus_id, user_id, report.description, report.category
+            result = workflow.run_review(
+                db,
+                provider,
+                campus_id,
+                user_id,
+                report,
+                writing_input,
+                job.attempts,
+                job.id,
+                bool(draft.state["photos"]),
             )
         else:
             result = perception.analyze(

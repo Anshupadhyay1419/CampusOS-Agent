@@ -16,11 +16,20 @@ from app.integrations.storage.base import StorageService
 from app.integrations.storage.factory import get_storage
 from app.modules.ai.schemas import ResolutionAssessment
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.campus_operations import drafts, evidence, knowledge, perception, service
+from app.modules.campus_operations import (
+    admin_configuration,
+    drafts,
+    evidence,
+    knowledge,
+    perception,
+    service,
+)
 from app.modules.campus_operations.configuration import read_catalog
 from app.modules.campus_operations.schemas import (
+    AssetHistory,
     CampusAccess,
     CatalogRead,
+    DirectoryHit,
     EventRead,
     EvidenceRead,
     ExplorerRead,
@@ -33,7 +42,7 @@ from app.modules.campus_operations.schemas import (
     TransitionCommand,
 )
 from app.modules.incidents.contracts import IncidentReportInput
-from app.modules.routing.contracts import RoutingDecision
+from app.modules.routing.contracts import RoutingConfiguration, RoutingDecision
 
 router = APIRouter(prefix="/campus", tags=["campus operations"])
 Storage = Annotated[StorageService, Depends(get_storage)]
@@ -202,6 +211,42 @@ def search_incidents(
 ):
     member = service.require_membership(db, campus_id, user.id)
     return service.search_incidents(db, member, q)
+
+
+@router.get("/{campus_id}/admin-configuration", response_model=RoutingConfiguration)
+def read_configuration(campus_id: UUID, user: CurrentUser, db: DbSession):
+    return admin_configuration.read(db, campus_id, user.id)
+
+
+@router.put("/{campus_id}/admin-configuration", response_model=RoutingConfiguration)
+def publish_configuration(
+    campus_id: UUID, user: CurrentUser, db: DbSession, data: admin_configuration.ConfigurationChange
+):
+    return admin_configuration.replace(db, campus_id, user.id, data)
+
+
+@router.post("/{campus_id}/admin-configuration/preview", response_model=RoutingDecision)
+def preview_configuration(
+    campus_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    data: admin_configuration.ConfigurationPreview,
+):
+    return admin_configuration.preview(db, campus_id, user.id, data)
+
+
+@router.get("/{campus_id}/directory-search", response_model=list[DirectoryHit])
+def search_directory(
+    campus_id: UUID, user: CurrentUser, db: DbSession, q: str = Query(min_length=3, max_length=100)
+):
+    member = service.require_membership(db, campus_id, user.id)
+    return service.search_directory(db, member, q.strip()) if len(q.strip()) >= 3 else []
+
+
+@router.get("/{campus_id}/assets/{asset_id}/history", response_model=AssetHistory)
+def asset_history(campus_id: UUID, asset_id: UUID, user: CurrentUser, db: DbSession):
+    member = service.require_membership(db, campus_id, user.id)
+    return service.asset_history(db, member, asset_id)
 
 
 @router.post("/{campus_id}/review-insights", response_model=ReviewInsights)

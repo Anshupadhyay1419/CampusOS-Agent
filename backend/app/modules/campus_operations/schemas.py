@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, StrictInt, StringConstraints
@@ -22,6 +22,9 @@ class Action(StrEnum):
     PROPOSE_COMPLETION = "propose_completion"
     VERIFY = "verify"
     DISPUTE = "dispute"
+    REQUEST_CLARIFICATION = "request_clarification"
+    RESPOND_CLARIFICATION = "respond_clarification"
+    CANCEL = "cancel"
 
 
 class ApprovedComplaint(DomainContract):
@@ -135,3 +138,18 @@ class IncidentSearchHit(DomainContract):
 class ReviewInsights(DomainContract):
     priority: str
     related_building_reports: int | None
+
+
+class DirectoryHit(DomainContract):
+    kind: Literal["asset", "department", "guidance"]
+    id: UUID
+    title: str
+    detail: str
+
+
+class AssetHistory(DomainContract):
+    id: UUID
+    name: str
+    kind: str
+    location: str
+    reports: list[IncidentSearchHit]

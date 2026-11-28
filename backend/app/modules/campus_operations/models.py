@@ -85,7 +85,7 @@ class CampusIncident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint(
             "status IN ('triage', 'assigned', 'in_progress', "
-            "'awaiting_verification', 'resolved', 'reopened')",
+            "'awaiting_verification', 'resolved', 'reopened', 'cancelled')",
             name="status_allowed",
         ),
         Index("ix_campus_incidents_scope_created", "campus_id", "created_at"),
@@ -121,7 +121,7 @@ class CampusWorkOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint(
             "status IN ('assigned', 'acknowledged', 'in_progress', "
-            "'completion_proposed', 'verified', 'reopened')",
+            "'completion_proposed', 'verified', 'reopened', 'cancelled')",
             name="status_allowed",
         ),
         Index("ix_campus_work_orders_scope_queue", "campus_id", "department_id"),

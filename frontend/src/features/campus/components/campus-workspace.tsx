@@ -75,7 +75,7 @@ function CampusQueue({
         </section>
       )}
       {view === "overview" && totals && <dl className="campus-status-strip obs-metrics" aria-label="Campus incident counts">
-        <div><dt>Open</dt><dd>{Object.entries(totals).reduce((sum, [status, count]) => status === "resolved" ? sum : sum + count, 0)}</dd></div>
+        <div><dt>Open</dt><dd>{Object.entries(totals).reduce((sum, [status, count]) => ["resolved", "cancelled"].includes(status) ? sum : sum + count, 0)}</dd></div>
         <div><dt>{workspace.role === "admin" ? "Needs assignment" : "Awaiting verification"}</dt><dd>{totals[workspace.role === "admin" ? "triage" : "awaiting_verification"] ?? 0}</dd></div>
         <div><dt>Resolved</dt><dd>{totals.resolved ?? 0}</dd></div>
       </dl>}
@@ -201,7 +201,7 @@ function AgentStudio({ path }: { path: string }) {
   }));
   const [selected, setSelected] = useState<string | null>(null);
   const current = runs.data?.find((run) => run.id === selected) ?? runs.data?.[0];
-  const taskLabel = (task: string) => task.startsWith("campus-complaint-draft") ? "Complaint drafting" :
+  const taskLabel = (task: string) => task === "campus-review-graph.v1" ? "Complaint review workflow" : task.startsWith("campus-complaint-draft") ? "Complaint drafting" :
     task.startsWith("campus-verification") ? "Repair verification" : "Perception";
   return <section className="campus-panel obs-studio" aria-label="Recorded agent executions">
     <header><h2 className="text-xl font-semibold">Execution history</h2>
@@ -220,10 +220,18 @@ function AgentStudio({ path }: { path: string }) {
       </ol>
       <section aria-label="Selected run" className="obs-run-detail">
         <h3>{taskLabel(current.task)}</h3>
-        <ol className="obs-run-timeline" aria-label="Recorded execution milestones">
+        {current.steps?.length ? <ol className="obs-workflow-steps" aria-label="Recorded graph execution">
+          {current.steps.filter((event, index, events) => events.findLastIndex((step) => step.node === event.node) === index)
+            .map((event) => <li key={event.node}>
+              <details>
+                <summary><span>{event.node}</span><span>{event.status}</span></summary>
+                <p>Attempt {event.attempt} <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time></p>
+              </details>
+            </li>)}
+        </ol> : <ol className="obs-run-timeline" aria-label="Recorded execution milestones">
           <li><span aria-hidden="true" />Started</li>
           <li data-state={current.status}><span aria-hidden="true" />{current.status === "running" ? "In progress" : current.status === "succeeded" ? "Completed" : "Failed"}</li>
-        </ol>
+        </ol>}
         <dl>
           <div><dt>Status</dt><dd>{current.status}</dd></div>
           <div><dt>Model</dt><dd>{current.model} ({current.provider})</dd></div>

@@ -32,6 +32,17 @@ export function ObsidianShell({
     queryFn: () => campusApi.searchIncidents(campusPath(campus), searchTerm),
     enabled: palette && Boolean(campus) && searchTerm.length >= 3,
   }));
+  const [assetId, setAssetId] = useState<string | null>(null);
+  const directory = useHydrationSafeQuery(useQuery({
+    queryKey: ["campus", campus, role, "directory-search", searchTerm],
+    queryFn: () => campusApi.searchDirectory(campusPath(campus), searchTerm),
+    enabled: palette && Boolean(campus) && searchTerm.length >= 3,
+  }));
+  const asset = useHydrationSafeQuery(useQuery({
+    queryKey: ["campus", campus, role, "asset-history", assetId],
+    queryFn: () => campusApi.assetHistory(campusPath(campus), assetId!),
+    enabled: palette && Boolean(campus) && !!assetId,
+  }));
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -83,13 +94,13 @@ export function ObsidianShell({
         </header>
         <main className="obs-main">{children}</main>
       </div>
-      <Dialog.Root open={palette} onOpenChange={(open) => { setPalette(open); if (!open) setTerm(""); }}>
+      <Dialog.Root open={palette} onOpenChange={(open) => { setPalette(open); if (!open) { setTerm(""); setAssetId(null); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="obs-overlay" />
           <Dialog.Content className="obs-palette" data-theme={dark ? "dark" : "light"}>
             <Dialog.Title className="sr-only">CampusOS quick navigation</Dialog.Title>
             <Dialog.Description className="sr-only">Find a page available to your role.</Dialog.Description>
-            <input aria-label="Find a page" placeholder="Find a page…" maxLength={100} value={term} onChange={(event) => setTerm(event.target.value)} />
+            <input aria-label="Find a page" placeholder="Find a page…" maxLength={100} value={term} onChange={(event) => { setTerm(event.target.value); setAssetId(null); }} />
             <ul>{routes.filter((item) => item.title.toLowerCase().includes(term.toLowerCase())).map(({ key, title, icon: Icon, href }) =>
               <li key={key}><Dialog.Close asChild><Link href={href}><Icon size={17} aria-hidden />{title}</Link></Dialog.Close></li>
             )}</ul>
@@ -103,6 +114,27 @@ export function ObsidianShell({
                   <span><strong>{item.category}</strong><small className="block">{item.location_label}</small></span>
                 </Link></Dialog.Close>
               </li>)}</ul>
+            </section>}
+            {!!directory.data?.length && <section aria-label="Campus directory results">
+              <h2 className="px-2 pt-2 text-sm font-semibold">Campus directory</h2>
+              <ul>{directory.data.map((item) => <li key={item.id} className="px-2 py-1">
+                {item.kind === "asset" ? <button type="button" className="underline"
+                  onClick={() => setAssetId(item.id)}>{item.title}</button> : <strong>{item.title}</strong>}
+                <small className="block">{item.detail}</small>
+              </li>)}</ul>
+            </section>}
+            {assetId && <section aria-label="Asset report history" className="campus-panel">
+              {asset.isPending && <p role="status">Loading asset history...</p>}
+              {asset.error && <p role="alert">{asset.error.message}</p>}
+              {asset.data && <>
+                <h2>{asset.data.name}</h2><p>{asset.data.location}</p>
+                {asset.data.reports.length === 0 && <p>No reports in your workspace for this asset.</p>}
+                <ul>{asset.data.reports.map((item) => <li key={item.id}>
+                  <Dialog.Close asChild><Link href={`${workspaceLink(role, campus, "incident")}&incident=${item.id}`}>
+                    {item.category} ({item.status.replaceAll("_", " ")})
+                  </Link></Dialog.Close>
+                </li>)}</ul>
+              </>}
             </section>}
           </Dialog.Content>
         </Dialog.Portal>

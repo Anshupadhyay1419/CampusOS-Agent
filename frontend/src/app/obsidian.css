@@ -286,3 +286,7 @@
 @media (min-width:721px) {
   .obs-review-grid .obs-complaint-fields textarea { min-height:245px; }
 }
+.obs-palette { max-height:min(76dvh,700px); overflow-y:auto; }
+.obs-workflow-steps { display:grid; gap:6px; border-left:2px solid var(--workspace-line); padding-left:12px; }
+.obs-workflow-steps summary { display:flex; justify-content:space-between; gap:10px; padding:7px 10px; cursor:pointer; text-transform:capitalize; background:var(--workspace-elevated); border-radius:6px; }
+.obs-workflow-steps details p { color:var(--workspace-muted); padding:6px 10px; }

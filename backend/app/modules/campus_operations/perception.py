@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import timedelta
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -65,6 +66,13 @@ class PerceptionRead(DomainContract):
     suggestion: Perception
 
 
+class ExecutionStep(DomainContract):
+    node: str
+    status: Literal["running", "completed", "failed"]
+    attempt: int
+    at: str
+
+
 class AgentRunRead(DomainContract):
     id: UUID
     task: str
@@ -75,6 +83,7 @@ class AgentRunRead(DomainContract):
     error_code: str | None
     started_at: str
     updated_at: str
+    steps: list[ExecutionStep] = Field(default_factory=list)
 
 
 def analyze(
@@ -177,6 +186,9 @@ def list_runs(db: Session, campus_id: UUID, actor_id: UUID) -> list[AgentRunRead
             error_code=item.error_code,
             started_at=item.created_at.isoformat(),
             updated_at=item.updated_at.isoformat(),
+            steps=(item.result or {}).get("steps", [])
+            if item.task == "campus-review-graph.v1"
+            else [],
         )
         for item in db.scalars(
             select(CampusAgentRun)
@@ -210,11 +222,14 @@ def draft_language(
     actor_id: UUID,
     description: str,
     category: str = "",
+    *,
+    sources: list[knowledge.Citation] | None = None,
 ) -> DraftLanguageRead:
     require_membership(db, campus_id, actor_id, Role.STUDENT)
     if provider.is_mock or provider.name != "ollama":
         raise AIUnavailableError("AI drafting is unavailable. Use the standard complaint draft.")
-    sources = knowledge.retrieve(db, campus_id, actor_id, f"{category} {description}"[:220])
+    if sources is None:
+        sources = knowledge.retrieve(db, campus_id, actor_id, f"{category} {description}"[:220])
     data = json.dumps(
         {
             "reported_problem": description,

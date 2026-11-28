@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { CampusConfiguration } from "@/features/campus/components/campus-configuration";
 import { CampusKnowledge } from "@/features/campus/components/campus-knowledge";
 import { campusApi } from "@/features/campus/api";
 import { useHydrationSafeQuery } from "@/lib/hydration";
@@ -61,5 +62,5 @@ export function CampusExplorer({ path }: { path: string }) {
           ))}</ul>}
       </section>
     </>}
-  </section><CampusKnowledge path={path} /></div>;
+  </section><CampusKnowledge path={path} /><CampusConfiguration path={path} catalog={catalog.data} /></div>;
 }

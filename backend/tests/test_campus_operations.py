@@ -550,6 +550,23 @@ def test_writing_queue_uses_saved_fields_and_deduplicates(client, db):
     assert run_next_analysis(db, MockAIProvider(), slot="writing_job")
     draft = client.get(f"{base}/report-draft").json()
     assert draft["writing_job"]["status"] == "failed"
+    _login(client, "admin")
+    graph = next(
+        run
+        for run in client.get(f"{base}/agent-runs").json()
+        if run["task"] == "campus-review-graph.v1"
+    )
+    assert graph["status"] == "failed"
+    assert [
+        (step["node"], step["status"]) for step in graph["steps"] if step["status"] != "running"
+    ] == [
+        ("routing", "completed"),
+        ("investigation", "completed"),
+        ("priority", "completed"),
+        ("knowledge", "completed"),
+        ("drafting", "failed"),
+    ]
+    _login(client, "student")
     assert draft["writing"] is None
     assert draft["updated_at"] == saved["updated_at"]
 
@@ -570,3 +587,122 @@ def test_incident_search_preserves_campus_and_department_scope(client, db):
         assert [item["id"] for item in response.json()] == expected
     _login(client, "south-student")
     assert client.get(endpoint, params={"q": "loose seat"}).status_code == 404
+
+
+def test_campus_clarification_and_cancellation_preserve_authorization(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    incident = _submit(client).json()
+    path = f"/api/v1/campus/{NORTH.id}/incidents/{incident['id']}"
+    _login(client, "network")
+    assert (
+        _transition(client, path, 1, "request_clarification", note="Which chair?").status_code
+        == 404
+    )
+    _login(client, "facilities")
+    assert (
+        _transition(client, path, 1, "request_clarification", note="Which chair?").status_code
+        == 200
+    )
+    assert _transition(client, path, 2, "acknowledge").status_code == 409
+    _login(client, "student")
+    assert (
+        _transition(client, path, 2, "respond_clarification", note="Desk chair").status_code == 200
+    )
+    assert _transition(client, path, 2, "cancel").status_code == 409
+    response = _transition(client, path, 3, "cancel")
+    assert response.json()["status"] == "cancelled"
+    assert response.json()["work_status"] == "cancelled"
+    _login(client, "facilities")
+    assert _transition(client, path, 4, "acknowledge").status_code == 409
+
+
+def test_directory_search_and_asset_history_are_campus_scoped(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}"
+    response = client.get(f"{base}/directory-search", params={"q": "facilities"})
+    assert response.status_code == 200, response.text
+    assert "department" in {item["kind"] for item in response.json()}
+    assets = [asset for asset in CATALOG.assets if asset.location.campus_id == NORTH.id]
+    if assets:
+        assert client.get(f"{base}/assets/{assets[0].id}/history").status_code == 200
+    _login(client, "south-student")
+    assert client.get(f"{base}/directory-search", params={"q": "facilities"}).status_code == 404
+    if assets:
+        assert client.get(f"{base}/assets/{assets[0].id}/history").status_code == 404
+
+
+def test_admin_can_preview_and_publish_versioned_configuration(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    baseline = f"/api/v1/campus/{NORTH.id}"
+    url = f"{baseline}/admin-configuration"
+    _login(client, "student")
+    assert client.get(url).status_code == 404
+    _login(client, "admin")
+    original = client.get(url).json()
+    next_config = {**original, "version": "admin-review-v2"}
+    change = {"expected_version": original["version"], "configuration": next_config}
+    report = {
+        "description": "Broken chair",
+        "category": "furniture-damage",
+        "location": HOSTEL_LOCATION.model_dump(mode="json"),
+    }
+    preview = client.post(
+        f"{url}/preview", json={**change, "report": report}, headers=csrf_headers(client)
+    )
+    assert preview.json()["recommended_department"]["name"] == "Demo Facilities Management"
+    _login(client, "student")
+    assert client.put(url, json=change, headers=csrf_headers(client)).status_code == 404
+    _login(client, "admin")
+    result = client.put(url, json=change, headers=csrf_headers(client))
+    assert result.status_code == 200, result.text
+    assert client.get(url).json()["version"] == "admin-review-v2"
+    assert client.put(url, json=change, headers=csrf_headers(client)).status_code == 409
+
+
+def test_review_recovers_a_completed_draft_from_postgres(client, db):
+    from app.integrations.ai_providers.base import AIResult
+    from app.modules.campus_operations import service, workflow
+    from app.modules.incidents.contracts import IncidentReportInput
+    from app.modules.users.service import get_user_by_email
+
+    class WritingProvider:
+        name = "ollama"
+        model = "fixture"
+        is_mock = False
+        calls = 0
+
+        def generate_structured(self, *, output_schema, **kwargs):
+            self.calls += 1
+            return AIResult(
+                output=output_schema(
+                    subject="Repair the chair",
+                    opening="Please review this damaged chair.",
+                    requested_resolution="Please inspect and repair the chair.",
+                    closing="Thank you.",
+                ),
+                provider=self.name,
+                model=self.model,
+                is_mock=False,
+                latency_ms=1,
+            )
+
+    seed_campus(db, DEMO_PASSWORD)
+    user = get_user_by_email(db, "student@campusos.example")
+    assert user is not None
+    report = IncidentReportInput(
+        category="furniture-damage", description="Broken chair", location=HOSTEL_LOCATION
+    )
+    decision = service.preview_routing(db, NORTH.id, user.id, report)
+    assert decision.recommended_department is not None
+    basis = {
+        "department_id": str(decision.recommended_department.id),
+        "policy_version": decision.policy_version,
+    }
+    provider, job_id = WritingProvider(), uuid4()
+    args = (db, provider, NORTH.id, user.id, report, basis)
+    first = workflow.run_review(*args, 1, job_id, False)
+    db.expire_all()
+    assert workflow.run_review(*args, 2, job_id, False) == first
+    assert provider.calls == 1
