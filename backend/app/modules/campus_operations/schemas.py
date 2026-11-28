@@ -24,8 +24,17 @@ class Action(StrEnum):
     DISPUTE = "dispute"
 
 
+class ApprovedComplaint(DomainContract):
+    subject: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=200)]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=20, max_length=10000)]
+    policy_version: str
+    department_id: UUID | None
+    evidence_sha256: tuple[Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")], ...] = ()
+
+
 class SubmitIncident(IncidentReportInput):
     request_id: UUID
+    approved_complaint: ApprovedComplaint | None = None
 
 
 class TransitionCommand(DomainContract):
@@ -76,6 +85,7 @@ class IncidentRead(DomainContract):
     department_name: str | None
     work_status: str | None
     created_at: datetime
+    approved_complaint: ApprovedComplaint | None = None
 
 
 class EventRead(DomainContract):

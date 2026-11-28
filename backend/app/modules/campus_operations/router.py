@@ -1,13 +1,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
+from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.core.database import DbSession
+from app.core.errors import BusinessRuleError
 from app.core.rate_limit import RateLimit
 from app.integrations.ai_providers.base import AIProvider
 from app.integrations.ai_providers.factory import get_ai_provider
+from app.integrations.ai_providers.ollama_provider import OllamaProvider
 from app.integrations.storage.base import StorageService
 from app.integrations.storage.factory import get_storage
 from app.modules.auth.dependencies import CurrentUser
@@ -52,11 +55,42 @@ def analyze_report(
     user: CurrentUser,
     db: DbSession,
     provider: Provider,
-    description: Annotated[str, Form(min_length=1, max_length=5000)],
+    description: Annotated[str, Form(max_length=5000)] = "",
     file: UploadFile | None = None,
 ):
     data = file.file.read(get_settings().max_upload_bytes + 1) if file is not None else None
     return perception.analyze(db, provider, campus_id, user.id, description, data)
+
+
+@router.get("/{campus_id}/analysis-health", response_model=dict[str, str])
+def analysis_health(campus_id: UUID, user: CurrentUser, db: DbSession, provider: Provider):
+    service.require_membership(db, campus_id, user.id, Role.STUDENT)
+    status = (
+        provider.health()
+        if isinstance(provider, OllamaProvider)
+        else "mock"
+        if provider.is_mock
+        else "unavailable"
+    )
+    return {"status": status, "provider": provider.name, "model": provider.model}
+
+
+@router.post(
+    "/{campus_id}/draft-language",
+    response_model=perception.DraftLanguage,
+    dependencies=[Depends(RateLimit("campus-draft", times=6, seconds=60))],
+)
+def draft_language(
+    campus_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    provider: Provider,
+    report: IncidentReportInput,
+):
+    decision = service.preview_routing(db, campus_id, user.id, report)
+    if decision.requires_manual_triage or decision.recommended_department is None:
+        raise BusinessRuleError("Use the standard draft for campus triage.")
+    return perception.draft_language(db, provider, campus_id, user.id, report.description)
 
 
 @router.get("/{campus_id}/agent-runs", response_model=list[perception.AgentRunRead])
@@ -114,6 +148,25 @@ def incidents(campus_id: UUID, user: CurrentUser, db: DbSession, offset: int = Q
 )
 def submit(campus_id: UUID, data: SubmitIncident, user: CurrentUser, db: DbSession):
     return service.submit(db, campus_id, user.id, data)
+
+
+@router.post("/{campus_id}/confirmed-incidents", response_model=IncidentRead, status_code=201)
+def submit_confirmed(
+    campus_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+    report: Annotated[str, Form(max_length=22000)],
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    try:
+        data = SubmitIncident.model_validate_json(report)
+    except ValidationError as exc:
+        raise BusinessRuleError("Review the complaint fields and try again.") from exc
+    if data.approved_complaint is None or (files and len(files) > 5):
+        raise BusinessRuleError("Approve the complaint and attach no more than five photos.")
+    images = tuple(file.file.read(get_settings().max_upload_bytes + 1) for file in files or ())
+    return service.submit(db, campus_id, user.id, data, storage=storage, photos=images)
 
 
 @router.get("/{campus_id}/incidents/{incident_id}", response_model=IncidentRead)

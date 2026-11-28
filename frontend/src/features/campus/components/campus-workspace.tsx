@@ -62,15 +62,15 @@ function CampusQueue({
   );
   const totals = summary.data;
   return (
-    <div className="campus-workspace-content obs-content">
+    <div className="campus-workspace-content obs-content" data-student-overview={workspace.role === "student" && view === "overview"}>
       {workspace.role === "student" && view === "overview" && (
         <section className="obs-banner" aria-label="Campus overview">
-          <Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 1100px" priority />
+          <Image src="/obsidian/bennett-greater-noida.webp" alt="" fill sizes="(max-width: 760px) 100vw, 1100px" priority />
           <div className="obs-banner-copy"><span className="obs-banner-tag"><Radio size={14} aria-hidden /> {workspace.campus_name}</span>
-            <h2>A better campus<br />starts with you.</h2>
-            <p>Report a problem and follow it through to resolution.</p>
+            <h2>Campus services</h2>
+            <p>Greater Noida campus</p>
           </div>
-          <a className="obs-photo-credit" href="https://commons.wikimedia.org/wiki/File:EPFL_Rolex_Learning_Center_@_EPFL_@_Lausanne_(36086211384).jpg">EPFL, Lausanne · Photo credit</a>
+          <a className="obs-photo-credit" href="https://commons.wikimedia.org/wiki/File:BU_DRONE_IMAGE_-2.jpg">Bennett University, Greater Noida · Photo credit</a>
         </section>
       )}
       {view === "overview" && totals && <dl className="campus-status-strip obs-metrics" aria-label="Campus incident counts">
@@ -200,7 +200,7 @@ function AgentStudio({ path }: { path: string }) {
   }));
   return <section className="campus-panel space-y-4" aria-label="Recorded agent executions">
     <header><h2 className="text-xl font-semibold">Execution history</h2>
-      <p className="text-sm">Perception runs inspect report text and, when attached, one photo.</p></header>
+      <p className="text-sm">Perception inspects submitted evidence. Complaint drafting suggests a resolution for student review.</p></header>
     {runs.isPending && <p role="status">Loading executions…</p>}
     {runs.error && <p role="alert">{runs.error.message}</p>}
     {runs.data?.length === 0 && <p>No runs recorded for this campus. Student analysis requests will appear here.</p>}
@@ -212,6 +212,7 @@ function AgentStudio({ path }: { path: string }) {
             <dt>Run ID</dt><dd>{run.id}</dd>
             <dt>Model</dt><dd>{run.provider} · {run.model}</dd>
             <dt>Started</dt><dd><time dateTime={run.started_at}>{run.started_at}</time></dd>
+            {run.status !== "running" && <><dt>Elapsed</dt><dd>{Math.max(0, Date.parse(run.updated_at) - Date.parse(run.started_at))} ms</dd></>}
             {run.error_code && <><dt>Error</dt><dd>{run.error_code}</dd></>}
           </dl>
         </details>
@@ -290,6 +291,7 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
       {view === "incident" && workspace?.role === "student" && search.get("submitted") && (
         <div role="status" className="campus-panel obs-submit-result">
           <p>Report submitted.</p>
+          <p>Tracking reference {selected?.slice(0, 8).toUpperCase()}. Follow the incident timeline for updates.</p>
           {search.get("submitted") === "partial" && <p>Some photos could not be saved. You can retry from the incident.</p>}
         </div>
       )}

@@ -1,4 +1,4 @@
-﻿# CampusOS Obsidian
+# CampusOS Obsidian
 
 CampusOS gives students a single place to report issues, confirm the campus location, attach evidence, and verify the outcome. Department teams work their assigned queue. Administrators monitor campus incident counts, assign exceptions, and review recorded agent runs.
 
@@ -15,4 +15,6 @@ The status distribution uses current counts from the summary API. Agent Studio d
 
 ## Photography
 
-The architectural photograph shows the EPFL Rolex Learning Center in Lausanne. Guilhem Vellut took the [original photograph](https://commons.wikimedia.org/wiki/File:EPFL_Rolex_Learning_Center_@_EPFL_@_Lausanne_(36086211384).jpg), shared under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). This copy was resized and converted to WebP.
+The aerial photograph shows Bennett University in Greater Noida. Rohitsoniverma published the [original photograph](https://commons.wikimedia.org/wiki/File:BU_DRONE_IMAGE_-2.jpg) dated 22 August 2023 under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The bundled WebP was resized and converted from the original and is distributed under the same license.
+
+The browser-test fixture is a resized copy of [Old chair](https://commons.wikimedia.org/wiki/File:Just-a-broken-chair_hg.jpg) by Hannes Grobe, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

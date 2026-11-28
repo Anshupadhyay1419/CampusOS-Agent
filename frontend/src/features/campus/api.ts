@@ -36,6 +36,7 @@ export interface Incident {
   version: number;
   department_name: string | null;
   work_status: string | null;
+  approved_complaint?: { subject: string; body: string } | null;
   policy_version: string;
   routing_outcome: string;
   winning_policy_ids: string[];
@@ -62,7 +63,12 @@ export interface CampusNotice extends Omit<CampusEvent, "version" | "note"> {
 
 export interface PerceptionResult {
   run_id: string;
-  suggestion: { category: string; observation: string; clarification: string | null };
+  suggestion: {
+    category: string; observation: string; clarification: string | null;
+    title?: string | null; subcategory?: string | null; possible_asset?: string | null;
+    observed_evidence?: string | null; suggested_urgency?: string | null;
+    uncertainty?: string | null; limitations?: string | null;
+  };
 }
 
 export interface AgentRun {
@@ -74,11 +80,13 @@ export interface AgentRun {
   used_image: boolean;
   error_code: string | null;
   started_at: string;
+  updated_at: string;
 }
 
 export interface RoutingPreview {
   outcome: string;
-  recommended_department: { name: string } | null;
+  policy_version: string;
+  recommended_department: { id: string; name: string } | null;
   explanations: string[];
 }
 
@@ -89,6 +97,7 @@ export const campusApi = {
   enrollStudent: () => api.post<CampusAccess[]>("/campus/enroll-student"),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
+  analysisHealth: (path: string) => api.get<{ status: string; provider: string; model: string }>(`${path}/analysis-health`),
   analyze: (path: string, description: string, photo?: File) => {
     const body = new FormData();
     body.set("description", description);
@@ -102,7 +111,13 @@ export const campusApi = {
   markRead: (path: string, id?: string) => api.post<void>(
     `${path}/notifications/mark-read${id ? `?event_id=${encodeURIComponent(id)}` : ""}`,
   ),
-  submit: (path: string, body: object) => api.post<Incident>(`${path}/incidents`, body),
+  confirmedSubmit: (path: string, report: object, files: File[]) => {
+    const body = new FormData();
+    body.set("report", JSON.stringify(report));
+    files.forEach((file) => body.append("files", file));
+    return api.post<Incident>(`${path}/confirmed-incidents`, body);
+  },
+  draftLanguage: (path: string, body: object) => api.post<{ requested_resolution: string }>(`${path}/draft-language`, body),
   preview: (path: string, body: object) => api.post<RoutingPreview>(`${path}/routing-preview`, body),
   events: (path: string) => api.get<CampusEvent[]>(`${path}/events`),
   evidence: (path: string) => api.get<CampusEvidence[]>(`${path}/evidence`),

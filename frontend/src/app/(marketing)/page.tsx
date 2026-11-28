@@ -22,9 +22,10 @@ export default function HomePage() {
               <Link className="campus-button" href="/campus">Enter CampusOS <ArrowRight aria-hidden size={17} /></Link>
               <a className="campus-outline" href="#platform">Explore the platform <ArrowDown aria-hidden size={16} /></a>
             </div>
+            <a className="obs-source-link" href="https://commons.wikimedia.org/wiki/File:BU_DRONE_IMAGE_-2.jpg">Bennett University, Greater Noida ? Photo credit</a>
           </div>
           <div className="campus-editorial" aria-hidden="true">
-            <Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority />
+            <Image src="/obsidian/bennett-greater-noida.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority />
           </div>
         </section>
         <section id="platform" className="campus-platform">

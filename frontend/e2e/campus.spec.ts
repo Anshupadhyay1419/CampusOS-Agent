@@ -18,10 +18,10 @@ test("student reports a chair, staff repair it, and the student confirms", async
   const staff = await browser.newPage({ baseURL, viewport });
   const stranger = await browser.newPage({ baseURL, viewport });
   const admin = await browser.newPage({ baseURL, viewport });
-  async function capture(page: Page, name: string) {
+  async function capture(page: Page, name: string, fullPage = true) {
     expect(await page.locator("body").evaluate((body) => body.scrollWidth <= window.innerWidth)).toBeTruthy();
     if (process.env.CAMPUS_SCREENSHOTS) {
-      await page.screenshot({ path: path.join(process.env.CAMPUS_SCREENSHOTS, `${testInfo.project.name}-${name}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(process.env.CAMPUS_SCREENSHOTS, `${testInfo.project.name}-${name}.png`), fullPage });
     }
   }
   try {
@@ -34,14 +34,15 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await capture(student, "login");
     await login(student, "student");
     await expect(student.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
-    await expect(student.getByRole("heading", { name: "Report an issue" })).toBeVisible();
+    await expect(student.getByRole("heading", { name: "See a problem? Show us." })).toBeVisible();
     await expect(student.getByLabel("Campus incident counts")).toBeVisible();
     await expect.poll(() => student.locator(".obs-banner img").evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await capture(student, "student");
+    await capture(student, "viewport", false);
     if (testInfo.project.name === "desktop") {
       for (const width of [1280, 1024, 768, 390]) {
-        await student.setViewportSize({ width, height: 900 });
-        await capture(student, `student-${width}`);
+        await student.setViewportSize({ width, height: width === 1280 ? 800 : width === 390 ? 844 : 900 });
+        await capture(student, `student-${width}`, false);
       }
       if (viewport) await student.setViewportSize(viewport);
     }
@@ -50,12 +51,11 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await student.getByRole("textbox", { name: "Find a page" }).fill("requests");
     await expect(student.getByRole("dialog").getByRole("link", { name: "My requests" })).toBeVisible();
     await student.keyboard.press("Escape");
-    await student.locator('input[type="file"]').setInputFiles("public/obsidian/lausanne.webp");
     const description = `Broken chair in the hostel ${crypto.randomUUID()}`;
     await student.getByLabel("What happened?").fill(description);
-    await student.getByRole("button", { name: "Continue", exact: true }).click();
-    await student.getByRole("button", { name: "Suggest issue type" }).click();
+    await student.locator('input[type="file"][multiple]').setInputFiles("e2e/fixtures/damaged-chair.jpg");
     await expect(student.getByRole("region", { name: "Report an issue" }).getByRole("alert")).toContainText("report manually");
+    await capture(student, "analysis");
     await student.getByRole("combobox", { name: "Issue type" }).click();
     await student.getByRole("option", { name: "Furniture damage", exact: true }).click();
     await student.getByRole("button", { name: "Confirm location" }).click();
@@ -64,7 +64,9 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await student.getByRole("button", { name: "Review report" }).click();
     await expect(student.getByRole("status").getByText("Demo Facilities Management")).toBeVisible();
     await capture(student, "report");
-    await student.getByRole("button", { name: "Submit report" }).click();
+    await student.getByRole("textbox", { name: "Complaint subject" }).fill("Repair request for hostel chair");
+    await student.getByRole("button", { name: "Confirm & Send" }).click();
+    await expect(student.getByRole("region", { name: "Approved complaint" })).toContainText("Repair request for hostel chair");
     await expect(student.getByRole("status").getByText("Report submitted.", { exact: true })).toBeVisible();
 
     const studentWorkspace = (await (await student.request.get("/api/v1/campus")).json())[0];
@@ -92,6 +94,8 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await capture(staff, "department");
     await staff.getByRole("button", { name: "Acknowledge work order" }).click();
     await staff.getByRole("button", { name: "Start work" }).click();
+    await staff.locator('input[type="file"]').setInputFiles("e2e/fixtures/repaired-road.jpg");
+    await expect(staff.getByRole("link", { name: /Completed work photo/ })).toBeVisible();
     await staff.getByLabel("Work or verification notes").fill("Seat replaced and fasteners checked.");
     await staff.getByRole("button", { name: "Request verification" }).click();
     await expect(staff.getByRole("article", { name: "Incident details" }).getByText("awaiting verification", { exact: true })).toBeVisible();
@@ -128,7 +132,7 @@ test("an ordinary account gains demo student access but cannot sign into restric
   });
   expect(registration.ok()).toBeTruthy();
   await page.goto("/student");
-  await expect(page.getByRole("heading", { name: "Report an issue" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "See a problem? Show us." })).toBeVisible();
   await page.goto("/admin");
   await expect(page.getByText("This account does not have access to this portal.")).toBeVisible();
   await page.goto("/login/admin");

@@ -145,3 +145,53 @@
 }
 .obs-upload-progress { display:grid; gap:6px; font-size:.85rem; }
 .obs-upload-progress progress { width:100%; height:10px; accent-color:var(--workspace-accent); }
+.obs-source-link { display:inline-block; margin-top:14px; font-size:.75rem; color:#d9d9ed; text-decoration:underline; text-underline-offset:3px; }
+.obsidian { --workspace-bg:#0b0b12; --obs-nav:#12121b; --workspace-panel:#15151e; --workspace-elevated:#1c1b29; --workspace-line:#2b2938; }
+.obs-content[data-student-overview="true"] { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); align-items:start; }
+.obs-content[data-student-overview="true"] > #report { grid-column:1 / span 8; grid-row:1 / span 2; }
+.obs-content[data-student-overview="true"] > :is(.obs-banner,.obs-metrics) { grid-column:9 / -1; }
+.obs-content[data-student-overview="true"] > .obs-banner { min-height:190px; grid-row:1; align-items:end; }
+.obs-content[data-student-overview="true"] > .obs-metrics { grid-row:2; }
+.obs-content[data-student-overview="true"] > .obs-queue-layout { grid-column:1 / -1; }
+.obs-content[data-student-overview="true"] .obs-banner h2 { font-size:26px; }
+.obs-content[data-student-overview="true"] .obs-banner::before { background:linear-gradient(0deg,#0b0b12eb,transparent 80%); }
+.obs-content[data-student-overview="true"] .obs-banner-copy { padding:20px 20px 35px; }
+.obs-content[data-student-overview="true"] .obs-banner-tag { display:none; }
+.obs-dropzone { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px; border:1px dashed var(--workspace-line); background:var(--workspace-elevated); border-radius:12px; padding:24px 12px; }
+.obs-dropzone:focus-within,.obs-dropzone:hover { border-color:var(--workspace-accent); }
+.obs-dropzone p { flex-basis:100%; text-align:center; color:var(--workspace-muted); font-size:.8rem; }
+.obs-drop-icon { flex-basis:100%; color:var(--workspace-accent); }
+.obs-report-inputs,.obs-analysis-result,.obs-complaint-fields { display:grid; gap:10px; min-width:0; }
+.obs-report-inputs textarea { width:100%; background:var(--workspace-bg); border:1px solid var(--workspace-line); border-radius:8px; padding:10px; }
+.obs-analysis-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.obs-analysis-result { align-content:start; }
+.obs-provider-status { color:var(--workspace-muted); font-size:.8rem; margin-block:0 10px; }
+.obs-provider-status[data-state="available"] { color:var(--obs-success); }
+.obs-photo-previews { flex-basis:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; }
+.obs-photo-previews li { position:relative; min-width:0; }
+.obs-photo-previews img { width:100%; height:auto; max-height:320px; object-fit:contain; border-radius:8px; }
+.obs-photo-previews button { position:absolute; top:6px; right:6px; background:var(--workspace-bg); }
+.obs-camera { display:none; }
+@media(max-width:990px) {
+  .obs-content[data-student-overview="true"] { display:flex; flex-direction:column; align-items:stretch; }
+  .obs-content[data-student-overview="true"] > #report { order:-2; }
+  .obs-content[data-student-overview="true"] > .obs-metrics { order:-1; }
+}
+@media(pointer:coarse) { .obs-camera { display:inline-flex; } }
+@media(max-width:650px) { .obs-analysis-grid { grid-template-columns:minmax(0,1fr); } }
+.obs-content[data-student-overview="true"]:has(.obs-composer[data-review="true"]) > #report { grid-column:1 / -1; grid-row:auto; }
+.obs-content[data-student-overview="true"]:has(.obs-composer[data-review="true"]) > :is(.obs-banner,.obs-metrics) { display:none; }
+.obs-composer-lead { color:var(--workspace-muted); margin:0 0 4px; }
+.obs-dropzone { min-height:170px; }
+.obs-analysis-result h3 { font-size:1.2rem; font-weight:650; letter-spacing:-.02em; }
+@media(min-width:991px) {
+  .obs-content[data-student-overview="true"]:not(:has(.obs-composer[data-review="true"])) { grid-template-rows:190px auto; }
+}
+
+@media(pointer:coarse) {
+  .obs-dropzone :is(.campus-button,.obs-chip),.obs-complaint-fields + .obs-step-actions .campus-button { min-height:44px; }
+}
+.obs-content[data-student-overview="true"] .obs-section-heading h2 { font-size:clamp(1rem,1.7vw,1.4rem); letter-spacing:-.025em; }
+.obs-provider-status { display:inline-flex; align-items:center; gap:7px; }
+.obs-provider-status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.obs-provider-status:is([data-state="model_missing"],[data-state="vision_unsupported"]) { color:var(--obs-warning); }

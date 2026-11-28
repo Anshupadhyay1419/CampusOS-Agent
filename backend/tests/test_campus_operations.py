@@ -1,3 +1,5 @@
+import hashlib
+import json
 from uuid import uuid4
 
 import pytest
@@ -193,17 +195,23 @@ def test_perception_is_advisory_and_history_is_admin_scoped(client, db):
     path = f"/api/v1/campus/{NORTH.id}"
     provider = LocalTestProvider()
     client.app.dependency_overrides[get_ai_provider] = lambda: provider
-    result = client.post(
-        f"{path}/analysis",
-        data={"description": "The chair is broken"},
-        files={"file": ("chair.jpg", make_image(with_gps_exif=True), "image/jpeg")},
-        headers=csrf_headers(client),
-    )
+    photo = make_image(with_gps_exif=True)
+
+    def analyze_photo():
+        return client.post(
+            f"{path}/analysis",
+            files={"file": ("chair.jpg", photo, "image/jpeg")},
+            headers=csrf_headers(client),
+        )
+
+    result = analyze_photo()
     assert result.status_code == 200, result.text
     assert result.json()["suggestion"]["category"] == "furniture-damage"
     assert client.get(f"{path}/incidents").json() == []
     assert client.get(f"{path}/agent-runs").status_code == 404
     provider.fails = True
+    assert analyze_photo().json()["run_id"] == result.json()["run_id"]
+    assert client.get(f"{path}/analysis-health").json()["status"] == "unavailable"
     failure = client.post(
         f"{path}/analysis",
         data={"description": "Wi-Fi does not work"},
@@ -256,3 +264,49 @@ def test_restricted_login_requires_preassigned_role(client, db):
         )
         assert response.status_code == 200, response.text
         assert "set-cookie" in response.headers
+
+
+def test_confirmed_report_binds_recipient_and_photo_and_is_idempotent(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}"
+    report = {
+        "request_id": str(uuid4()),
+        "description": "Broken chair",
+        "category": "furniture-damage",
+        "location": HOSTEL_LOCATION.model_dump(mode="json"),
+    }
+    preview = client.post(
+        f"{base}/routing-preview",
+        json={key: value for key, value in report.items() if key != "request_id"},
+        headers=csrf_headers(client),
+    ).json()
+    photo = make_image()
+    approval = {
+        "subject": "Repair the chair",
+        "body": "Please inspect and repair the chair at the confirmed location.",
+        "policy_version": preview["policy_version"],
+        "department_id": preview["recommended_department"]["id"],
+        "evidence_sha256": [hashlib.sha256(photo).hexdigest()],
+    }
+    report["approved_complaint"] = approval
+
+    def send(image):
+        return client.post(
+            f"{base}/confirmed-incidents",
+            data={"report": json.dumps(report)},
+            files={"files": ("chair.jpg", image, "image/jpeg")},
+            headers=csrf_headers(client),
+        )
+
+    assert send(photo + b"changed").status_code == 422
+    response = send(photo)
+    assert response.status_code == 201, response.text
+    ticket = response.json()
+    assert ticket["approved_complaint"]["subject"] == approval["subject"]
+    assert send(photo).json()["id"] == ticket["id"]
+    assert len(client.get(f"{base}/incidents/{ticket['id']}/evidence").json()) == 1
+    approval["body"] += " Additional details."
+    assert send(photo).status_code == 409
+    _login(client, "facilities")
+    assert client.get(f"{base}/incidents/{ticket['id']}").json()["approved_complaint"]

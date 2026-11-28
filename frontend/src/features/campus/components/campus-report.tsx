@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, BedDouble, Camera, Armchair, Droplet, GraduationCap, Plus as PlusIcon, Shield, Sparkles, Utensils, WashingMachine, Wifi, X, Zap } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { campusApi, type CampusCatalog, type Incident } from "@/features/campus/api";
-import { useHydrated } from "@/lib/hydration";
+import { useHydrated, useHydrationSafeQuery } from "@/lib/hydration";
 
 const reportSchema = z.object({
   category: z.string().min(1, "Choose an issue type."),
@@ -44,13 +44,24 @@ export function CampusReport({
   }, []);
   const [photoError, setPhotoError] = useState("");
   const [sensitive, setSensitive] = useState(false);
+  const [editedComplaint, setEditedComplaint] = useState<{ subject: string; body: string } | null>(null);
   const [step, setStep] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const health = useHydrationSafeQuery(useQuery({
+    queryKey: ["campus", path, "analysis-health"],
+    queryFn: () => campusApi.analysisHealth(path),
+    staleTime: 30_000,
+  }));
   function addPhotos(files: FileList | null) {
     if (!files?.length) return;
     const items = Array.from(files);
     if (items.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024)) {
       setPhotoError("Choose JPEG, PNG, or WebP photos up to 10 MB each.");
+      return;
+    }
+    if ([...photos.map(({ file }) => file), ...items].reduce((sum, file) => sum + file.size, 0) > 10 * 1024 * 1024) {
+      setPhotoError("Keep the combined photo size under 10 MB.");
       return;
     }
     setPhotoError(photos.length + items.length > 5 ? "You can attach up to five photos." : "");
@@ -60,49 +71,60 @@ export function CampusReport({
       return { file, src };
     });
     setPhotos((previous) => [...previous, ...additions]);
+    if (!photos.length && additions.length) {
+      setStep(1);
+      analysis.mutate(additions[0].file);
+    }
   }
   const analysis = useMutation({
-    mutationFn: () => {
+    mutationFn: (photo?: File) => {
       const description = form.getValues("description")?.trim();
-      if (!description) throw new Error("Describe the problem before asking for AI suggestions.");
-      return campusApi.analyze(path, description, photos[0]?.file);
+      if (!description && !photo) throw new Error("Attach a photo or describe the issue.");
+      return campusApi.analyze(path, description ?? "", photo);
     },
   });
-  const [uploadProgress, setUploadProgress] = useState<{ label: string; percent: number } | null>(null);
   const preview = useMutation({
     mutationFn: async () => {
       const values = reportSchema.parse(form.getValues());
-      return { values, result: await campusApi.preview(path, reportPayload(values, catalog)) };
+      const payload = reportPayload(values, catalog);
+      const result = await campusApi.preview(path, payload);
+      return { values, result };
     },
+    onSuccess: ({ values, result }) => {
+      if (health.data?.status === "available" && result.recommended_department) draftLanguage.mutate(values);
+    },
+  });
+  const draftLanguage = useMutation({
+    mutationFn: (values: ReportForm) => campusApi.draftLanguage(path, reportPayload(values, catalog)),
   });
   const submission = useMutation({
     mutationFn: async (values: ReportForm) => {
-      const body = reportPayload(values, catalog);
+      if (!currentPreview || !complaint) throw new Error("Review the complaint before sending.");
+      const files = photos.map(({ file }) => file);
+      const evidence_sha256 = await Promise.all(files.map(async (file) => {
+        const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      }));
+      const body = {
+        ...reportPayload(values, catalog),
+        approved_complaint: {
+          subject: complaint.subject.trim(), body: complaint.body.trim(), evidence_sha256,
+          department_id: currentPreview.recommended_department?.id ?? null,
+          policy_version: currentPreview.policy_version,
+        },
+      };
       const payload = JSON.stringify(body);
-      if (request.current?.payload !== payload) {
-        request.current = { payload, id: crypto.randomUUID() };
-      }
-      const incident = await campusApi.submit(path, { ...body, request_id: request.current.id });
-      let photoFailed = false;
-      for (const [index, photo] of photos.entries()) {
-        const label = `Uploading photo ${index + 1} of ${photos.length}`;
-        setUploadProgress({ label, percent: 0 });
-        try {
-          await campusApi.addPhoto(`${path}/incidents/${incident.id}`, photo.file, (percent) => setUploadProgress({ label, percent }));
-        } catch {
-          photoFailed = true;
-        }
-      }
-      return { incident, photoFailed };
+      if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
+      return campusApi.confirmedSubmit(path, { ...body, request_id: request.current.id }, files);
     },
-    onSuccess: ({ incident, photoFailed }) => {
-      onSubmitted(incident, photoFailed);
+    onSuccess: (incident) => {
+      onSubmitted(incident, false);
       request.current = null;
       form.reset();
       setPhotos([]);
       photoUrls.current.forEach((src) => URL.revokeObjectURL(src));
       photoUrls.current.clear();
-      setUploadProgress(null);
+      setEditedComplaint(null);
       setStep(0);
       analysis.reset();
       preview.reset();
@@ -121,66 +143,108 @@ export function CampusReport({
     ["Food", "dining-sanitation", Utensils], ["Laundry", "laundry", WashingMachine], ["Other", "other", PlusIcon],
   ] as const;
   const locationLabel = catalog.locations.find((item) => item.path.at(-1) === values.location)?.label;
+  const recipient = currentPreview?.recommended_department?.name ?? "Campus Operations";
+  const complaint = currentPreview && (editedComplaint ?? {
+    subject: `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
+    body: `Dear ${recipient} Team,\n\nI would like to report the following issue at ${locationLabel}.\n\n${values.description?.trim()}${photos.length ? `\n\nAttached photos: ${photos.length}.` : ""}\n\n${draftLanguage.data?.requested_resolution ?? "Please review the issue and arrange appropriate follow-up."}\n\nThank you.`,
+  });
   const readyForReview = !!values.description?.trim() && !!values.category && !!values.location;
   return (
-    <form className="obs-composer" onSubmit={form.handleSubmit((values) => {
+    <form className="obs-composer" data-review={step > 0} onSubmit={form.handleSubmit((values) => {
       if (!sensitive && step === 3) submission.mutate(values);
     })}>
       <header className="obs-section-heading">
-        <div><span className="obs-feature-icon"><Sparkles size={16} aria-hidden /></span><h2>Report an issue</h2></div>
+        <div><span className="obs-feature-icon"><Sparkles size={16} aria-hidden /></span><h2>See a problem? Show us.</h2></div>
         <button type="button" className="obs-chip" aria-expanded={sensitive} onClick={() => setSensitive(!sensitive)}><Shield size={14} aria-hidden /> Privacy</button>
       </header>
+      {health.data && <p className="obs-provider-status" data-state={health.data.status}>
+        {{ available: "Vision model available", unavailable: "AI unavailable", model_missing: "Vision model missing", vision_unsupported: "Configured model has no vision support", mock: "Mock demo mode" }[health.data.status] ?? "AI status unknown"}
+      </p>}
       {sensitive ? <div className="obs-assist" role="status">For confidential grievances, use your institution&apos;s private support channel. For urgent danger or a medical emergency, seek immediate human assistance.</div> :
       <fieldset disabled={!hydrated || submission.isPending} className="obs-composer-inner">
         {step > 0 && <ol className="obs-steps" aria-label="Report steps">{["Describe", "AI review", "Location", "Submit"].map((label,index) => <li key={label} aria-current={index === step ? "step" : undefined}>{label}</li>)}</ol>}
-        {step === 0 && <>
-          <div className="obs-input-surface" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
-            event.preventDefault(); if (!submission.isPending) addPhotos(event.dataTransfer.files);
-          }}>
-            <label className="sr-only" htmlFor="obs-description">What happened?</label>
-            <textarea id="obs-description" rows={2} maxLength={5000} placeholder="What problem are you facing today?" {...form.register("description")} aria-invalid={!!errors.description} />
-            <input ref={picker} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-              addPhotos(event.target.files); event.target.value = "";
-            }} />
-            {!!photos.length && <ul className="obs-attachments">{photos.map(({ file, src }) => <li key={src}>
-              <Image src={src} alt={file.name} width={80} height={60} unoptimized />
-              <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
-                URL.revokeObjectURL(src); photoUrls.current.delete(src);
-                setPhotos((items) => items.filter((item) => item.src !== src));
-              }}><X size={14} aria-hidden /></button>
-            </li>)}</ul>}
-            <div className="obs-composer-tools">
-              <button type="button" className="obs-chip" onClick={() => picker.current?.click()}><Camera size={16} aria-hidden /> Attach photos</button>
-              <button type="button" className="campus-button" disabled={!values.description?.trim()} onClick={() => setStep(1)}>Continue <ArrowRight size={15} aria-hidden /></button>
+        {(step === 0 || step === 1) && (
+          <div className={step === 1 ? "obs-analysis-grid" : ""}>
+            <div className="obs-report-inputs">
+              {step === 0 && <p className="obs-composer-lead">Upload a photo to check the issue, or describe what happened.</p>}
+              <div className="obs-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+                event.preventDefault();
+                if (!submission.isPending) addPhotos(event.dataTransfer.files);
+              }}>
+                <input ref={picker} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+                  addPhotos(event.target.files); event.target.value = "";
+                }} />
+                <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={(event) => {
+                  addPhotos(event.target.files); event.target.value = "";
+                }} />
+                {photos.length ? <ul className="obs-photo-previews">{photos.map(({ file, src }, index) => <li key={src}>
+                  <Image src={src} alt={file.name} width={440} height={235} unoptimized />
+                  <button type="button" className="obs-chip" aria-label={`Remove ${file.name}`} onClick={() => {
+                    URL.revokeObjectURL(src);
+                    photoUrls.current.delete(src);
+                    const remaining = photos.filter((item) => item.src !== src);
+                    setPhotos(remaining);
+                    if (index === 0) {
+                      analysis.reset();
+                      if (remaining[0]) analysis.mutate(remaining[0].file);
+                    }
+                  }}><X size={14} aria-hidden /></button>
+                </li>)}</ul> : <Camera size={32} aria-hidden className="obs-drop-icon" />}
+                <button type="button" className="campus-button" onClick={() => picker.current?.click()}>{photos.length ? "Add photos" : "Upload a photo"}</button>
+                <button type="button" className="obs-chip obs-camera" onClick={() => camera.current?.click()}>Take a photo</button>
+                {!photos.length && <p>Drag a JPEG, PNG or WebP here</p>}
+              </div>
+              {photoError && <p role="alert">{photoError}</p>}
+              <label className="campus-field" htmlFor="obs-description">What happened?</label>
+              <textarea id="obs-description" rows={2} maxLength={5000} placeholder="Add context, or describe an issue without a photo"
+                {...form.register("description", { onChange: () => { analysis.reset(); preview.reset(); } })}
+                aria-invalid={!!errors.description} />
+              {step === 0 && <div className="obs-composer-tools">
+                <button type="button" className="obs-chip" disabled={!values.description?.trim()} onClick={() => {
+                  setStep(1); analysis.mutate(undefined);
+                }}>Continue with text <ArrowRight size={15} aria-hidden /></button>
+              </div>}
             </div>
-          </div>
-          {photoError && <p role="alert">{photoError}</p>}
-          <div className="obs-shortcuts">{shortcuts.filter(([,category]) => category in catalog.categories).map(([label, category, Icon]) =>
-            <button key={category} type="button" className="obs-chip" aria-pressed={values.category === category} onClick={() => form.setValue("category", category)}><Icon size={14} aria-hidden />{label}</button>
-          )}</div>
-        </>}
-        {step === 1 && <>
+          {step === 1 && <div className="obs-analysis-result">
+          <h3>Review the issue</h3>
           <div className="obs-assist">
-            <button type="button" className="obs-chip" disabled={analysis.isPending} onClick={() => analysis.mutate()}><Sparkles size={15} aria-hidden />{analysis.isPending ? "Analyzing..." : "Suggest issue type"}</button>
+            <button type="button" className="obs-chip" disabled={analysis.isPending || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos[0]?.file)}><Sparkles size={15} aria-hidden />{analysis.isPending ? "Analyzing..." : "Retry analysis"}</button>
             {analysis.isPending && <p role="status">Analyzing your description{photos.length ? " and first photo" : ""}...</p>}
             {analysis.error && <p role="alert">{analysis.error.message}</p>}
             {suggestion && <div className="obs-suggestion" aria-label="AI suggestion">
-              <p>{suggestion.observation}</p>{suggestion.clarification && <p>{suggestion.clarification}</p>}
-              <button type="button" className="obs-chip" onClick={() => form.setValue("category", suggestion.category, { shouldValidate: true })}>Use {catalog.categories[suggestion.category] ?? "Other"}</button>
+              {suggestion.title && <h3>{suggestion.title}</h3>}
+              <p>{suggestion.observation}</p>
+              {[
+                ["Visible evidence", suggestion.observed_evidence], ["Possible asset", suggestion.possible_asset],
+                ["Suggested urgency", suggestion.suggested_urgency], ["Missing information", suggestion.clarification],
+                ["Uncertainty", suggestion.uncertainty], ["Limitations", suggestion.limitations],
+              ].map(([label, value]) => value && <p key={label}><strong>{label}</strong> {value}</p>)}
+              <button type="button" className="obs-chip" onClick={() => {
+                form.setValue("category", suggestion.category, { shouldValidate: true });
+                if (!form.getValues("description")?.trim()) form.setValue("description", suggestion.observation);
+              }}>Use {catalog.categories[suggestion.category] ?? "Other"}</button>
             </div>}
           </div>
           <Select value={values.category ?? ""} onValueChange={(value) => form.setValue("category", value, {shouldValidate:true})}>
             <SelectTrigger aria-label="Issue type" className="obs-select"><SelectValue placeholder="Choose issue type" /></SelectTrigger>
             <SelectContent position="popper">{Object.entries(catalog.categories).map(([key,label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
           </Select>
-          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(0)}>Back</button><button type="button" className="campus-button" disabled={!values.category} onClick={() => setStep(2)}>Confirm location <ArrowRight size={15} aria-hidden /></button></div>
-        </>}
+          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(0)}>Back</button><button type="button" className="campus-button" disabled={!values.category || !values.description?.trim()} onClick={() => setStep(2)}>Confirm location <ArrowRight size={15} aria-hidden /></button></div>
+          </div>}
+          </div>
+        )}
+        {step === 0 && <div className="obs-shortcuts">{shortcuts.filter(([,category]) => category in catalog.categories).map(([label,category,Icon]) =>
+          <button key={category} type="button" className="obs-chip" aria-pressed={values.category === category}
+            onClick={() => { form.setValue("category", category); document.getElementById("obs-description")?.focus(); }}>
+            <Icon size={14} aria-hidden />{label}
+          </button>
+        )}</div>}
         {step === 2 && <>
           <Select value={values.location ?? ""} onValueChange={(value) => form.setValue("location", value, {shouldValidate:true})}>
             <SelectTrigger aria-label="Campus location" className="obs-select"><SelectValue placeholder="Choose campus location" /></SelectTrigger>
             <SelectContent position="popper">{catalog.locations.map(({path,label}) => <SelectItem key={path.at(-1)} value={path.at(-1)!}>{label}</SelectItem>)}</SelectContent>
           </Select>
-          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { setStep(3); preview.mutate(); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
+          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { setEditedComplaint(null); draftLanguage.reset(); setStep(3); preview.mutate(); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
         </>}
         {step === 3 && <>
           <dl className="obs-review">
@@ -188,7 +252,16 @@ export function CampusReport({
             <div><dt>Location</dt><dd>{locationLabel}</dd></div>
             <div><dt>Evidence</dt><dd>{photos.length} {photos.length === 1 ? "photo" : "photos"}</dd></div>
           </dl>
-          <p className="obs-description">{values.description}</p>
+          {complaint && <div className="obs-complaint-fields">
+            <p>{draftLanguage.isPending ? "Generating a suggested resolution?" : draftLanguage.data && !editedComplaint ? "Draft includes an AI-suggested resolution." : "Review the complaint before sending."}</p>
+            <p>Delivery to {currentPreview?.recommended_department ? "the internal department queue" : "the internal administrator triage queue"}.</p>
+            <label className="campus-field">Complaint subject
+              <input value={complaint.subject} maxLength={200} onChange={(event) => setEditedComplaint({ ...complaint, subject: event.target.value })} />
+            </label>
+            <label className="campus-field">Complaint body
+              <textarea value={complaint.body} rows={8} maxLength={10000} onChange={(event) => setEditedComplaint({ ...complaint, body: event.target.value })} />
+            </label>
+          </div>}
           {preview.isPending && <p role="status">Checking campus routing...</p>}
           {preview.error && <p role="alert">{preview.error.message}</p>}
           {currentPreview && <div role="status" className="obs-assist">
@@ -196,15 +269,12 @@ export function CampusReport({
             <p>{currentPreview.explanations[0]}</p>
           </div>}
           <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(2)}>Back</button>
-            <button type="submit" className="campus-button" disabled={preview.isPending || currentPreview?.outcome === "INVALID_INPUT"}>{submission.isPending ? "Submitting..." : "Submit report"}</button>
+            <button type="submit" className="campus-button" disabled={draftLanguage.isPending || !complaint || complaint.subject.trim().length < 5 || complaint.body.trim().length < 20 || currentPreview?.outcome === "INVALID_INPUT"}>{submission.isPending ? "Sending..." : "Confirm & Send"}</button>
           </div>
         </>}
       </fieldset>}
       {invalid && <p role="alert">{invalid}</p>}
       {submission.error && <p role="alert">{submission.error.message}</p>}
-      {uploadProgress && <label className="obs-upload-progress">
-        {uploadProgress.label}<progress value={uploadProgress.percent} max={100} />
-      </label>}
     </form>
   );
 }

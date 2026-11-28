@@ -104,6 +104,7 @@ class CampusIncident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     policy_version: Mapped[str] = mapped_column(String(64))
     routing_decision: Mapped[dict] = mapped_column(JSONB)
+    approved_complaint: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class CampusWorkOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -202,6 +203,7 @@ class CampusAgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(160))
     status: Mapped[str] = mapped_column(String(16))
+    input_hash: Mapped[str | None] = mapped_column(String(64))
     used_image: Mapped[bool]
     result: Mapped[dict | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(64))

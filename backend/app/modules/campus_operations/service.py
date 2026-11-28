@@ -1,6 +1,6 @@
 import hashlib
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import Select, and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
+from app.integrations.storage.base import StorageService
 from app.modules.campus_operations.configuration import current_configuration
 from app.modules.campus_operations.models import (
     CampusIncident,
     CampusIncidentEvent,
+    CampusIncidentEvidence,
     CampusMembership,
     CampusNoticeReceipt,
     CampusPolicySnapshot,
@@ -29,6 +31,7 @@ from app.modules.campus_operations.schemas import (
     SubmitIncident,
     TransitionCommand,
 )
+from app.modules.evidence.image_validation import validate_and_clean_image
 from app.modules.incidents.contracts import IncidentReportInput
 from app.modules.routing.contracts import RoutingDecision, RoutingOutcome
 from app.modules.routing.service import route_report
@@ -184,6 +187,7 @@ def _read(
         department_id=order.department_id if order else None,
         work_status=order.status if order else None,
         created_at=incident.created_at,
+        approved_complaint=incident.approved_complaint,
     )
 
 
@@ -313,14 +317,32 @@ def _event(
     )
 
 
-def submit(db: Session, campus_id: UUID, actor_id: UUID, data: SubmitIncident) -> IncidentRead:
+def submit(
+    db: Session,
+    campus_id: UUID,
+    actor_id: UUID,
+    data: SubmitIncident,
+    *,
+    storage: StorageService | None = None,
+    photos: tuple[bytes, ...] = (),
+) -> IncidentRead:
     member = require_membership(db, campus_id, actor_id, Role.STUDENT, lock=True)
     if data.location.campus_id != campus_id:
         raise BusinessRuleError("The location must belong to the selected campus.")
     if data.evidence_ids:
         raise BusinessRuleError("Campus evidence attachments are currently unavailable.")
-    payload = data.model_dump(mode="json", exclude={"request_id"})
-    checksum = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    approval = data.approved_complaint
+    if len(photos) > 5 or (photos and (approval is None or storage is None)):
+        raise BusinessRuleError("Attach up to five photos to an approved complaint.")
+    if (
+        approval
+        and tuple(hashlib.sha256(photo).hexdigest() for photo in photos) != approval.evidence_sha256
+    ):
+        raise BusinessRuleError("The attachments changed. Review the complaint again.")
+    payload = data.model_dump(mode="json", exclude={"request_id", "approved_complaint"})
+    approved_payload = approval.model_dump(mode="json") if approval else None
+    confirmed = {**payload, "approved_complaint": approved_payload} if approval else payload
+    checksum = hashlib.sha256(json.dumps(confirmed, sort_keys=True).encode()).hexdigest()
     existing = db.scalar(
         select(CampusIncident).where(
             CampusIncident.campus_id == campus_id,
@@ -343,6 +365,11 @@ def submit(db: Session, campus_id: UUID, actor_id: UUID, data: SubmitIncident) -
         for entry in records
     }
     target = decision.recommended_department
+    if approval and (
+        approval.policy_version != decision.policy_version
+        or approval.department_id != (target.id if target else None)
+    ):
+        raise ConflictError("Campus routing changed. Review the complaint again.")
     incident = CampusIncident(
         campus_id=campus_id,
         reporter_id=actor_id,
@@ -357,6 +384,7 @@ def submit(db: Session, campus_id: UUID, actor_id: UUID, data: SubmitIncident) -
         status="assigned" if target else "triage",
         policy_version=config.version,
         routing_decision=decision.model_dump(mode="json"),
+        approved_complaint=approved_payload,
     )
     db.add(incident)
     db.flush()
@@ -370,7 +398,38 @@ def submit(db: Session, campus_id: UUID, actor_id: UUID, data: SubmitIncident) -
             )
         )
     _event(db, incident, actor_id, "submit")
-    db.commit()
+    stored: list[str] = []
+    try:
+        if storage is not None:
+            checksums: set[str] = set()
+            for photo in photos:
+                image = validate_and_clean_image(photo, max_bytes=get_settings().max_upload_bytes)
+                if image.checksum in checksums:
+                    continue
+                checksums.add(image.checksum)
+                evidence_id = uuid4()
+                key = f"campus/{campus_id}/{incident.id}/{evidence_id}.{image.extension}"
+                storage.save(key, image.data)
+                stored.append(key)
+                db.add(
+                    CampusIncidentEvidence(
+                        id=evidence_id,
+                        campus_id=campus_id,
+                        incident_id=incident.id,
+                        uploader_id=actor_id,
+                        kind="report",
+                        storage_key=key,
+                        mime_type=image.mime_type,
+                        checksum=image.checksum,
+                    )
+                )
+        db.commit()
+    except Exception:
+        db.rollback()
+        if storage is not None:
+            for key in stored:
+                storage.delete(key)
+        raise
     return get_incident(db, member, incident.id)
 
 

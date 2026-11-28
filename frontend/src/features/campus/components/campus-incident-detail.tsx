@@ -64,6 +64,11 @@ export function CampusIncidentDetail({
         <p className="obs-incident-location"><MapPin size={15} aria-hidden />{incident.location_label}</p>
       </div>
       <p className="whitespace-pre-wrap break-words">{incident.description}</p>
+      {incident.approved_complaint && <section aria-label="Approved complaint" className="obs-assist">
+        <h3 className="font-semibold">{incident.approved_complaint.subject}</h3>
+        <p className="whitespace-pre-wrap break-words">{incident.approved_complaint.body}</p>
+        <p>{incident.department_name ? "Delivered to the internal department queue." : "Received in the internal triage queue."}</p>
+      </section>}
       <dl className="obs-incident-meta">
         <div><dt className="font-semibold">Department</dt><dd>{incident.department_name ?? "Awaiting manual assignment"}</dd></div>
         <div><dt className="font-semibold">Routing</dt><dd>{humanize(incident.routing_outcome.toLowerCase())} · {incident.policy_version}</dd></div>

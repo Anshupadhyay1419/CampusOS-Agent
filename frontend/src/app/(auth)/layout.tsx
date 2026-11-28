@@ -12,8 +12,9 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <p className="campus-eyebrow">Campus operations</p>
           <h2>From reported<br />to resolved.</h2>
           <p>One place for students, department teams, and administrators.</p>
+          <a className="obs-source-link" href="https://commons.wikimedia.org/wiki/File:BU_DRONE_IMAGE_-2.jpg">Bennett University, Greater Noida ? Photo credit</a>
         </div>
-        <div className="campus-editorial" aria-hidden="true"><Image src="/obsidian/lausanne.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority /></div>
+        <div className="campus-editorial" aria-hidden="true"><Image src="/obsidian/bennett-greater-noida.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" priority /></div>
       </section>
       <div className="campus-auth-content">{children}</div>
     </main>
