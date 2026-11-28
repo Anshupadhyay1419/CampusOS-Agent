@@ -15,11 +15,13 @@ import { useLogin } from "@/features/authentication/hooks";
 import { loginSchema, type LoginValues } from "@/features/authentication/schemas";
 import { isApiError } from "@/lib/api-client";
 import { getSafeRedirect } from "@/lib/safe-redirect";
+import { rolePath } from "@/features/campus/api";
 
-export function LoginForm() {
+export function LoginForm({ portal }: { portal?: "student" | "admin" | "staff" }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const login = useLogin();
+  const restricted = portal === "admin" || portal === "staff";
+  const login = useLogin(restricted ? portal : undefined);
 
   const {
     register,
@@ -34,7 +36,16 @@ export function LoginForm() {
   async function onSubmit(values: LoginValues) {
     try {
       await login.mutateAsync(values);
-      router.replace(getSafeRedirect(searchParams.get("next")));
+      const target = getSafeRedirect(searchParams.get("next"), portal ? rolePath[portal] : "/campus");
+      if (portal) {
+        const destination = rolePath[portal];
+        const targetPath = target.split(/[?#]/)[0];
+        const samePortal = targetPath === destination ||
+          (portal === "admin" && ["/studio/agents", "/admin/explorer"].includes(targetPath));
+        router.replace(samePortal ? target : destination);
+      } else {
+        router.replace(target);
+      }
     } catch (error) {
       setError("root", {
         message: isApiError(error) ? error.message : "Something went wrong. Please try again.",
@@ -72,12 +83,12 @@ export function LoginForm() {
         {isSubmitting ? "Logging in…" : "Log in"}
       </Button>
 
-      <p className="text-center text-sm text-muted-foreground">
-        New to CivicPulse AI?{" "}
+      {!restricted && <p className="text-center text-sm text-muted-foreground">
+        New to CampusOS AI?{" "}
         <Link href="/register" className="font-medium text-teal-strong hover:underline">
           Create an account
         </Link>
-      </p>
+      </p>}
     </form>
   );
 }

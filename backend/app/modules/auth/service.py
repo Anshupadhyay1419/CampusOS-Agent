@@ -47,10 +47,14 @@ def authenticate(db: Session, email: str, password: str) -> User:
     return user
 
 
-def start_session(db: Session, user: User, user_agent: str | None) -> str:
+def start_session(
+    db: Session, user: User, user_agent: str | None, *, portal: str | None = None
+) -> str:
     """Create a session row and return the raw token (to be placed in the cookie)."""
     now = utc_now()
     token = generate_session_token()
+    if portal is not None:
+        token = f"{portal}.{token}"
     db.add(
         UserSession(
             user_id=user.id,

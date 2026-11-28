@@ -12,7 +12,7 @@ export default function RegisterPage() {
         <CardTitle className="text-2xl">
           <h1>Create your account</h1>
         </CardTitle>
-        <CardDescription>Start reporting civic issues in your area in minutes.</CardDescription>
+        <CardDescription>Create a student account. Campus access follows your institution’s enrollment policy.</CardDescription>
       </CardHeader>
       <CardContent>
         <RegisterForm />

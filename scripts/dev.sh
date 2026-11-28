@@ -8,7 +8,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 echo "Starting backend on http://localhost:8000 (API docs: /docs)..."
 (cd "$ROOT/backend" && .venv/bin/python -m uvicorn app.main:app --reload --port 8000) &
 BACKEND_PID=$!
-trap 'kill $BACKEND_PID 2>/dev/null || true' EXIT INT TERM
+(cd "$ROOT/backend" && .venv/bin/python -m app.workers.campus_analysis) &
+WORKER_PID=$!
+trap 'kill "$BACKEND_PID" "$WORKER_PID" 2>/dev/null || true' EXIT INT TERM
 
 echo "Starting frontend on http://localhost:3000 ..."
 cd "$ROOT/frontend"

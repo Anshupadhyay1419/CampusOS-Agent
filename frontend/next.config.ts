@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
+  distDir: process.env.CAMPUS_E2E === "1" ? ".next/campus-e2e" : ".next",
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
@@ -51,14 +53,10 @@ const nextConfig: NextConfig = {
         source: "/api/v1/:path*",
         destination: `${BACKEND_URL}/api/v1/:path*`,
       },
-      {
-        source: "/department",
-        destination: `${BACKEND_URL}/department/index.html`,
-      },
-      {
-        source: "/department/:asset*",
-        destination: `${BACKEND_URL}/department/:asset*`,
-      },
+      ...(process.env.CIVIC_LEGACY_UI === "1" ? [
+        { source: "/department", destination: `${BACKEND_URL}/department/index.html` },
+        { source: "/department/:asset(portal.css|portal.js)", destination: `${BACKEND_URL}/department/:asset` },
+      ] : []),
     ];
   },
 };

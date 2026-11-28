@@ -25,8 +25,8 @@ export function AppMobileTopBar({ user }: { user?: User }) {
   );
 }
 
-// Settings is reachable from the avatar menu in the top bar, keeping three tabs with Report centred.
-const MOBILE_TAB_HREFS = ["/dashboard", "/report", "/complaints"];
+// Settings remains reachable from the avatar menu.
+const MOBILE_TAB_HREFS = ["/dashboard", "/report", "/complaints", "/campus"];
 const MOBILE_TABS = MOBILE_TAB_HREFS.map((href) => APP_NAV_ITEMS.find((item) => item.href === href)!);
 
 /** Mobile bottom tab bar with a prominent centre "Report" button. */
@@ -50,7 +50,7 @@ function CurrentTabLinks() {
 
 function TabLinks({ pathname }: { pathname: string | null }) {
   return (
-    <ul className="mx-auto grid h-16 max-w-md grid-cols-3 items-center">
+      <ul className="mx-auto grid h-16 max-w-md grid-cols-4 items-center">
       {MOBILE_TABS.map(({ href, label, icon: Icon }) => {
         const active = pathname !== null && isActivePath(pathname, href);
         if (href === "/report") {
@@ -80,7 +80,7 @@ function TabLinks({ pathname }: { pathname: string | null }) {
               )}
             >
               <Icon className="size-5" aria-hidden />
-              {label.replace("My ", "")}
+                {href === "/campus" ? "Campus" : label.replace("My ", "")}
             </Link>
           </li>
         );

@@ -21,11 +21,14 @@ export function useCurrentUser() {
   );
 }
 
-export function useLogin() {
+export function useLogin(portal?: "admin" | "staff") {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: authApi.login,
-    onSuccess: ({ user }) => queryClient.setQueryData(authKeys.me, user),
+    mutationFn: (payload: Parameters<typeof authApi.login>[0]) => authApi.login(payload, portal),
+    onSuccess: ({ user }) => {
+      queryClient.removeQueries();
+      queryClient.setQueryData(authKeys.me, user);
+    },
   });
 }
 
@@ -33,7 +36,10 @@ export function useRegister() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: authApi.register,
-    onSuccess: ({ user }) => queryClient.setQueryData(authKeys.me, user),
+    onSuccess: ({ user }) => {
+      queryClient.removeQueries();
+      queryClient.setQueryData(authKeys.me, user);
+    },
   });
 }
 

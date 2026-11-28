@@ -38,7 +38,7 @@ export function RegisterForm() {
   async function onSubmit({ name, email, password }: RegisterValues) {
     try {
       await registerUser.mutateAsync({ name, email, password });
-      router.replace("/dashboard");
+      router.replace("/campus");
     } catch (error) {
       if (isApiError(error, 409)) {
         setError("email", { message: error.message });

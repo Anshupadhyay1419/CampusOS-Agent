@@ -15,6 +15,7 @@ const venvPython =
  */
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: "**/campus.spec.ts",
   globalSetup: "./e2e/global-setup.ts", // compiles each page once before the tests start
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,

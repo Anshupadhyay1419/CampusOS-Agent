@@ -1,4 +1,28 @@
-# Running and deploying CivicPulse
+# Running and deploying CampusOS AI
+
+## CampusOS on Vercel
+
+The existing project builds Next.js from the `frontend` directory and imports
+the `campusos-ai` branch. The [frontend preview](https://campusos-agent-frontend.vercel.app)
+served the three sign-in pages, while `/api/v1/health` returned HTTP 404 during
+verification. Full hosted operation requires the services below.
+
+1. Provision PostgreSQL and persistent private evidence storage. Apply Alembic
+   migrations before starting FastAPI. Use a dedicated deployment database and
+   store credentials only in the backend host's environment.
+2. Start FastAPI and supervise `python -m app.workers.campus_analysis` from
+   `backend`. Both processes need the same database and access to the evidence
+   storage. For Gemma vision, run Ollama on the same host and network namespace as the
+   API and worker. The adapter connects to 127.0.0.1:11434. Select the model
+   using the [environment template](../.env.example). Keep Ollama private.
+3. Set the server-side Vercel `BACKEND_URL` to the HTTPS origin serving FastAPI
+   and redeploy. The Next.js rewrite appends `/api/v1` and keeps browser requests
+   on the frontend origin.
+4. Verify `/api/v1/health`, role-restricted sign-in and a synthetic photo report
+   through a completed worker job. Check that another role cannot retrieve the
+   evidence. Use the production safety settings below.
+
+## Legacy CivicPulse
 
 This is a working simulated product. It does not deliver government complaints or receive real email. Keep EMAIL_PROVIDER=mock and ALLOW_REAL_SUBMISSIONS=false. Do not publish demo credentials or a development server on the public internet.
 

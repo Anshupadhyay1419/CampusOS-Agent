@@ -29,6 +29,32 @@ class OllamaProvider:
         self.timeout_seconds = timeout_seconds
         self._http = build_opener(ProxyHandler({}))
 
+    def health(self) -> str:
+        base = "http://127.0.0.1:11434"
+        try:
+            with self._http.open(f"{base}/api/tags", timeout=2) as response:
+                tags = json.load(response)["models"]
+            name = self.model if ":" in self.model else f"{self.model}:latest"
+            if not any(tag.get("name") == name for tag in tags):
+                return "model_missing"
+            request = Request(
+                f"{base}/api/show",
+                data=json.dumps({"model": name}).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with self._http.open(request, timeout=2) as response:
+                return (
+                    "available"
+                    if "vision" in json.load(response).get("capabilities", [])
+                    else "vision_unsupported"
+                )
+        except TimeoutError:
+            return "timeout"
+        except URLError as exc:
+            return "timeout" if isinstance(exc.reason, TimeoutError) else "unavailable"
+        except (OSError, ValueError, KeyError, TypeError):
+            return "unavailable"
+
     def generate_structured(
         self,
         *,
