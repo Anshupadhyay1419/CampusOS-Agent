@@ -8,6 +8,8 @@ Students often have to find separate portals or email addresses for Wi-Fi outage
 
 [Mobile screenshot](docs/campusos/screenshots/student-mobile.png) | [Live Gemma analysis](docs/campusos/screenshots/gemma-analysis.png) | [Builderthon submission](SUBMISSION.md) | [Evidence matrix](RUBRIC_COVERAGE.md) | [Implementation status](docs/campusos/IMPLEMENTATION_STATUS.md)
 
+[Hosted frontend preview](https://campusos-agent-frontend.vercel.app) ? [Narrated demo and submission status](SUBMISSION.md#demo-video-and-hosting)
+
 ## What works
 
 1. Upload a photo or describe the issue. Local Gemma 3 4B suggests an issue category and describes visible evidence.
@@ -61,6 +63,17 @@ Agent Studio displays recorded review steps and timing. PostgreSQL owns the job 
 
 Next.js, React, TypeScript and Tailwind provide the UI. FastAPI, Pydantic and SQLAlchemy enforce API contracts and authorization. PostgreSQL persists scoped membership, policy versions, jobs and work orders. Alembic manages migrations. Ollama serves Gemma locally. See the [API routes](backend/app/modules/campus_operations/router.py), [workflow worker](backend/app/modules/campus_operations/workflow.py) and [database models](backend/app/modules/campus_operations/models.py).
 
+## Repository guide
+
+| Area | Entry points |
+|---|---|
+| Frontend | [Next.js routes](frontend/src/app), [CampusOS UI and API client](frontend/src/features/campus) |
+| Backend | [FastAPI application](backend/app/main.py), [campus domain](backend/app/modules/campus_operations) |
+| AI and background processing | [AI provider adapters](backend/app/integrations/ai_providers), [campus analysis worker](backend/app/workers/campus_analysis.py), [review workflow](backend/app/modules/campus_operations/workflow.py) |
+| Data and deployment | [Alembic migrations](backend/alembic/versions), [deployment notes](docs/deployment.md), [environment template](.env.example) |
+| Verification | [Backend tests](backend/tests), [browser tests](frontend/e2e), [evaluation evidence](RUBRIC_COVERAGE.md) |
+| Design | [CampusOS documentation index](docs/campusos/README.md) |
+
 ## Run locally
 
 Install Node.js 20.9+, Python 3.11+, PostgreSQL 16+ and [Ollama](https://ollama.com/). Create a PostgreSQL development database and a separate test database if running tests. Set database connection URLs and a local secret in the root .env. The setup script will create .env with a generated secret when it is absent. See [.env.example](.env.example) and [database setup](docs/development.md).
@@ -97,7 +110,7 @@ The seed prompts for the demo password and preserves existing passwords. Open th
 - Fixed rules assign recipients. The submission binds the approved message, evidence hashes and routing policy version. Work-order creation is transactional and idempotent.
 - Archived guidance is excluded from retrieval. The model receives source excerpts as untrusted data. Repair comparison remains advisory.
 - The campus directory is synthetic. The Bennett University photo is credited in the [design notes](docs/campusos/OBSIDIAN_FRONTEND.md). The project has no official university deployment.
-- Prior verified baseline for the linked implementation included 532 backend tests plus a separate checkpoint recovery test, 119 frontend unit tests and four desktop/mobile Playwright tests. Live Gemma verified chair analysis, scoped review, a guidance citation and recovery from a fresh DB session. Internal delivery and human repair confirmation were tested separately in the browser.
+- The Builderthon baseline passed 533 backend tests, 119 frontend unit tests, Ruff, ESLint, TypeScript, the production build, and Alembic drift checks. An earlier run passed four desktop/mobile Playwright checks. Live Gemma verified chair analysis, scoped review, a guidance citation and recovery from a fresh DB session. Internal delivery and human repair confirmation were tested separately in the browser.
 - Full eight-agent lifecycle orchestration, external email, SLA escalation, restricted grievances, semantic clustering and predictive accuracy evaluation remain open. CampusOS could reduce time spent finding the right queue and writing reports. Those outcomes have yet to be measured in a campus pilot.
 
 Legacy CivicPulse routes remain available in the same application. See [developer setup](docs/development.md), [legacy architecture](docs/architecture.md) and [CampusOS low-level design](docs/campusos/04_TARGET_LLD.md).

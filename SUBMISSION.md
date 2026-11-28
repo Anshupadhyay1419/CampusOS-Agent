@@ -10,7 +10,20 @@ Students lose time working out whether a broken chair, Wi-Fi outage or maintenan
 
 Run the prototype with the [README instructions](README.md#run-locally). The organizer requires team details and a YouTube or Google Drive video URL viewable by anyone with the link. A hosted application URL is optional. The form shows a repository-root URL format. If it rejects branch URLs, enter https://github.com/Anshupadhyay1419/CampusOS-Agent and paste the branch-specific link in the solution field so reviewers can open the evaluated code.
 
-## 75-second demo script
+## Demo video and hosting
+
+The recorded competition demo runs **2:30** at 1920?1080 with English narration
+and subtitles. It combines a Playwright interaction, earlier application
+captures from the local Gemma run, and a labelled simulated repair workflow.
+The MP4 was exported locally. A public video URL and team details still need
+to be supplied in the organizer form.
+
+The [Vercel frontend preview](https://campusos-agent-frontend.vercel.app)
+serves the landing page and three role sign-in pages. Its backend health check
+returned HTTP 404 during deployment verification. Use the local setup for the
+full workflow.
+
+## 75-second live demo script
 
 | Time | Show | Say |
 |---|---|---|

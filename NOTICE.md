@@ -13,7 +13,7 @@ reusing or redistributing materials they cover.
 
 ## Contributors and third-party materials
 
-Other contributors, including Anant Arya, are credited in the repository history.
+Contributors are credited in the repository history.
 Rights in upstream code, contributor-owned material, dependencies, and assets
 remain with their respective rights holders. The root MIT grant covers Ansh
 Upadhyay's original contributions. Follow the licenses applicable to other
