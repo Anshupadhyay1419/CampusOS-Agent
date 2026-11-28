@@ -278,9 +278,9 @@ export function CampusWorkspace({ role, studio, explorer }: { role?: Role; studi
       {access.error && <div role="alert">{access.error.message} <button className="underline" type="button" onClick={() => void access.refetch()}>Retry</button></div>}
       {access.data && role && !workspace && <section className="campus-panel space-y-3">
         <p>This account does not have access to this portal.</p>
-        {alternate && <Link className="campus-outline" href={rolePath[alternate.role]}>Open your {labels[alternate.role].toLowerCase()}</Link>}
+
       </section>}
-      {access.data?.length === 0 && (!role || role === "student") && <p className="campus-panel">Student enrollment is unavailable here. Contact your campus administrator.</p>}
+      {access.data?.length === 0 && !role && <p className="campus-panel">Student enrollment is unavailable here. Contact your campus administrator.</p>}
       {!!allowed && allowed.length > 1 && (
         <label className="campus-field max-w-sm">Campus
           <select value={workspace?.campus_id} onChange={(event) => router.replace(`${workspace ? rolePath[workspace.role] : "/campus"}?campus=${encodeURIComponent(event.target.value)}`, { scroll: false })}>

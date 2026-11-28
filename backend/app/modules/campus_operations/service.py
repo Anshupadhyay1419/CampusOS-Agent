@@ -47,7 +47,7 @@ STAFF_TRANSITIONS = {
 }
 
 
-def memberships(db: Session, user_id: UUID) -> list[CampusAccess]:
+def memberships(db: Session, user_id: UUID, *, scoped: bool = True) -> list[CampusAccess]:
     rows = db.execute(
         select(CampusMembership, CampusSite, OperationsDepartment.name)
         .join(CampusSite, CampusSite.id == CampusMembership.campus_id)
@@ -71,12 +71,15 @@ def memberships(db: Session, user_id: UUID) -> list[CampusAccess]:
             department_name=department_name,
         )
         for member, site, department_name in rows
-        if member.role != Role.STAFF or department_name is not None
+        if (member.role != Role.STAFF or department_name is not None)
+        and (not scoped or db.info.get("campus_portal") in (None, member.role))
     ]
 
 
 def enroll_demo_student(db: Session, user_id: UUID) -> list[CampusAccess]:
     settings = get_settings()
+    if db.info.get("campus_portal") not in (None, Role.STUDENT):
+        raise NotFoundError("Student self-enrollment is unavailable for this portal.")
     if settings.is_production or not settings.enable_simulation:
         raise NotFoundError("Student self-enrollment is unavailable for this campus.")
     db.execute(select(User.id).where(User.id == user_id).with_for_update())
@@ -104,7 +107,7 @@ def enroll_demo_student(db: Session, user_id: UUID) -> list[CampusAccess]:
 
 
 def can_access_portal(db: Session, user_id: UUID, role: Role) -> bool:
-    return any(access.role == role for access in memberships(db, user_id))
+    return any(access.role == role for access in memberships(db, user_id, scoped=False))
 
 
 def require_membership(
@@ -118,7 +121,11 @@ def require_membership(
     if lock:
         query = query.with_for_update()
     member = db.scalar(query)
-    if member is None or (role is not None and member.role != role):
+    if (
+        member is None
+        or (role is not None and member.role != role)
+        or db.info.get("campus_portal") not in (None, member.role)
+    ):
         raise NotFoundError("Campus workspace not found.")
     if member.role == Role.STAFF:
         department = db.get(OperationsDepartment, member.department_id)

@@ -20,7 +20,7 @@ export function PortalSignIn({ portal }: { portal: keyof typeof titles }) {
       </CardHeader>
       <CardContent>
         <Suspense><LoginForm portal={portal} /></Suspense>
-        <Link href="/login" className="mt-5 inline-block text-sm underline">Other sign-in options</Link>
+        <Link href="/" className="mt-5 inline-block text-sm underline">Back to CampusOS</Link>
       </CardContent>
     </Card>
   );

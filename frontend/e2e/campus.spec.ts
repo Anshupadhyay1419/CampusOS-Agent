@@ -13,11 +13,11 @@ async function login(page: Page, username: string) {
   await expect(page).toHaveURL((url) => url.pathname === destination);
 }
 
-test("student reports a chair, staff repair it, and the student confirms", async ({ browser, page: student, baseURL }, testInfo) => {
+test("student reports a chair, staff repair it, and the student confirms", async ({ browser, context, page: student, baseURL }, testInfo) => {
   const viewport = student.viewportSize() ?? undefined;
-  const staff = await browser.newPage({ baseURL, viewport });
+  const staff = await context.newPage();
   const stranger = await browser.newPage({ baseURL, viewport });
-  const admin = await browser.newPage({ baseURL, viewport });
+  const admin = await context.newPage();
   async function capture(page: Page, name: string, fullPage = true) {
     expect(await page.locator("body").evaluate((body) => body.scrollWidth <= window.innerWidth)).toBeTruthy();
     if (process.env.CAMPUS_SCREENSHOTS) {
@@ -74,20 +74,20 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await expect(student.getByRole("region", { name: "Approved complaint" })).toContainText("Repair request for hostel chair");
     await expect(student.getByRole("status").getByText("Report submitted.", { exact: true })).toBeVisible();
 
-    const studentWorkspace = (await (await student.request.get("/api/v1/campus")).json())[0];
+    const studentWorkspace = (await (await student.request.get("/api/v1/campus?campus_portal=student")).json())[0];
     const endpoint = `/api/v1/campus/${studentWorkspace.campus_id}/incidents`;
-    const ticket = (await (await student.request.get(endpoint)).json())
+    const ticket = (await (await student.request.get(`${endpoint}?campus_portal=student`)).json())
       .find((item: { description: string }) => item.description === description);
     expect(ticket).toBeTruthy();
 
     await login(stranger, "south-student");
-    expect((await stranger.request.get(`${endpoint}/${ticket.id}`)).status()).toBe(404);
+    expect((await stranger.request.get(`${endpoint}/${ticket.id}?campus_portal=student`)).status()).toBe(404);
 
     await login(staff, "facilities");
     await expect(staff.getByRole("heading", { name: "Department operations" })).toBeVisible();
     // Refreshing the list uses the same real queue API. Locate the newly created record by its detail.
     const queue = staff.getByRole("region", { name: "Campus incident queue" });
-    const staffTickets = await (await staff.request.get(endpoint)).json();
+    const staffTickets = await (await staff.request.get(`${endpoint}?campus_portal=staff`)).json();
     const queueIndex = staffTickets.findIndex((item: { id: string }) => item.id === ticket.id);
     expect(queueIndex).toBeGreaterThanOrEqual(0);
     const incidentButtons = queue.getByRole("button", { name: /Furniture damage/ });
@@ -129,6 +129,12 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await admin.getByLabel("Browse campus locations").selectOption({ label: "Demo Hostel / Demo Floor 1 / Demo Room 101" });
     await expect(admin.getByRole("meter", { name: "Incidents for Furniture damage" })).toBeVisible();
     await capture(admin, "explorer");
+    await staff.getByRole("button", { name: "Sign out" }).click();
+    await expect(staff).toHaveURL(/login\/department/);
+    await student.reload();
+    await expect(student.getByText(description, { exact: true })).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByRole("heading", { name: "Campus Explorer" })).toBeVisible();
   } finally {
     await Promise.all([staff.close(), stranger.close(), admin.close()]);
   }
@@ -137,14 +143,14 @@ test("student reports a chair, staff repair it, and the student confirms", async
 test("an ordinary account gains demo student access but cannot sign into restricted portals", async ({ page }) => {
   const email = `portal-${crypto.randomUUID()}@campusos.example`;
   const password = "StudentDemo123";
-  const registration = await page.request.post("/api/v1/auth/register", {
+  const registration = await page.request.post("/api/v1/auth/register?campus_portal=student", {
     data: { name: "Demo New Student", email, password },
   });
   expect(registration.ok()).toBeTruthy();
   await page.goto("/student");
   await expect(page.getByRole("heading", { name: "See a problem? Show us." })).toBeVisible();
   await page.goto("/admin");
-  await expect(page.getByText("This account does not have access to this portal.")).toBeVisible();
+  await expect(page).toHaveURL(/login\/admin/);
   await page.goto("/login/admin");
   await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
   await page.getByLabel("Email").fill(email);

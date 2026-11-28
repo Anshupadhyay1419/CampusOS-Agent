@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const SESSION_COOKIE_NAME = "cp_session";
+import { portalCookie, portalForPath } from "@/lib/portal-session";
 
 /**
  * Optimistic route protection: if there is no session cookie at all, send the visitor to
@@ -15,12 +15,12 @@ export function proxy(request: NextRequest) {
   if (process.env.CIVIC_LEGACY_UI !== "1" && (isLegacy || path === "/department")) {
     return NextResponse.redirect(new URL(path === "/department" ? "/department/workspace" : "/campus", request.url));
   }
-  if (request.cookies.has(SESSION_COOKIE_NAME)) return NextResponse.next();
+  if (request.cookies.has(portalCookie("cp_session", portalForPath(path)))) return NextResponse.next();
 
   const signIn = path.startsWith("/admin") || path.startsWith("/studio")
     ? "/login/admin"
     : path.startsWith("/department/workspace") ? "/login/department"
-    : path.startsWith("/student") ? "/login/student" : "/login";
+    : (path.startsWith("/student") || path === "/campus") ? "/login/student" : "/login";
   const loginUrl = new URL(signIn, request.url);
   loginUrl.searchParams.set("next", path + request.nextUrl.search);
   return NextResponse.redirect(loginUrl);

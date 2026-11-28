@@ -361,3 +361,44 @@ def test_explorer_aggregates_catalog_locations_with_admin_scope(client, db):
     ] == {"assigned": 1}
     assert client.get(base, params={"location_id": SOUTH.id}).status_code == 404
     assert client.get(f"/api/v1/campus/{SOUTH.id}/explorer").status_code == 404
+
+
+def test_student_staff_and_admin_sessions_and_csrf_are_independent(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    accounts = {
+        "student": ("student", ""),
+        "staff": ("facilities", "/staff"),
+        "admin": ("admin", "/admin"),
+    }
+    for role, (name, path) in accounts.items():
+        response = client.post(
+            f"/api/v1/auth/login{path}",
+            params={"campus_portal": role},
+            json={"email": f"{name}@campusos.example", "password": DEMO_PASSWORD},
+        )
+        assert response.status_code == 200, response.text
+    for role, (name, _) in accounts.items():
+        response = client.get("/api/v1/auth/me", params={"campus_portal": role})
+        assert response.json()["user"]["email"] == f"{name}@campusos.example"
+        workspaces = client.get("/api/v1/campus", params={"campus_portal": role}).json()
+        assert {item["role"] for item in workspaces} == {role}
+    staff = {"campus_portal": "staff"}
+    assert (
+        client.post(
+            "/api/v1/auth/logout",
+            params=staff,
+            headers={"X-CSRF-Token": client.cookies["cp_csrf_student"]},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/logout",
+            params=staff,
+            headers={"X-CSRF-Token": client.cookies["cp_csrf_staff"]},
+        ).status_code
+        == 204
+    )
+    assert client.get("/api/v1/auth/me", params=staff).status_code == 401
+    for role in ("student", "admin"):
+        assert client.get("/api/v1/auth/me", params={"campus_portal": role}).status_code == 200

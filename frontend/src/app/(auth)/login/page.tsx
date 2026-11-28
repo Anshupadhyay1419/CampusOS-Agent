@@ -14,17 +14,15 @@ export default function LoginPage() {
         <CardTitle className="text-2xl">
           <h1>Welcome back</h1>
         </CardTitle>
-        <CardDescription>Sign in with your campus account to open your workspace.</CardDescription>
+        <CardDescription>Choose the sign-in page for your role.</CardDescription>
       </CardHeader>
       <CardContent>
         {/* LoginForm reads ?next= from the URL, which must sit inside a Suspense boundary. */}
-        <Suspense>
-          <LoginForm />
-        </Suspense>
-        <nav aria-label="Sign-in portals" className="mt-6 flex flex-wrap justify-center gap-3 border-t pt-4 text-sm">
-          <Link className="underline" href="/login/student">Student</Link>
-          <Link className="underline" href="/login/department">Department team</Link>
-          <Link className="underline" href="/login/admin">Administrator</Link>
+        {process.env.CIVIC_LEGACY_UI === "1" && <Suspense><LoginForm /></Suspense>}
+        <nav aria-label="Sign-in portals" className="grid gap-3">
+          <Link className="campus-outline justify-between" href="/login/student">Student sign-in</Link>
+          <Link className="campus-outline justify-between" href="/login/department">Department sign-in</Link>
+          <Link className="campus-outline justify-between" href="/login/admin">Administrator sign-in</Link>
         </nav>
       </CardContent>
     </Card>

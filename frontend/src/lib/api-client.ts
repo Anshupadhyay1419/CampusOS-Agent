@@ -6,6 +6,7 @@
  * - Turns the backend's error shape `{ error: { code, message, details } }` into an `ApiError`.
  */
 
+import { portalApiPath, portalCookie, portalForPath } from "@/lib/portal-session";
 import type { ApiErrorBody } from "@/types/api";
 
 export const API_BASE = "/api/v1";
@@ -46,20 +47,25 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+function activePortal() {
+  return typeof window === "undefined" ? null : portalForPath(window.location.pathname);
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, signal } = options;
+  const portal = activePortal();
 
   const headers: Record<string, string> = { Accept: "application/json" };
   const multipart = body instanceof FormData;
   if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
   if (UNSAFE_METHODS.has(method)) {
-    const csrfToken = readCookie(CSRF_COOKIE_NAME);
+    const csrfToken = readCookie(portalCookie(CSRF_COOKIE_NAME, portal));
     if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
   }
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${API_BASE}${portalApiPath(path, portal)}`, {
       method,
       headers,
       body: multipart ? body : body === undefined ? undefined : JSON.stringify(body),
@@ -89,7 +95,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 }
 
 export async function downloadPrivateFile(path: string): Promise<Blob> {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const portal = activePortal();
+  const response = await fetch(`${API_BASE}${portalApiPath(path, portal)}`, {
     credentials: "same-origin",
     cache: "no-store",
   });
@@ -109,13 +116,14 @@ interface UploadOptions {
  */
 export function uploadFile<T>(path: string, file: File, options: UploadOptions = {}): Promise<T> {
   const { onProgress, signal } = options;
+  const portal = activePortal();
 
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_BASE}${path}`);
+    xhr.open("POST", `${API_BASE}${portalApiPath(path, portal)}`);
     xhr.withCredentials = true;
     xhr.setRequestHeader("Accept", "application/json");
-    const csrfToken = readCookie(CSRF_COOKIE_NAME);
+    const csrfToken = readCookie(portalCookie(CSRF_COOKIE_NAME, portal));
     if (csrfToken) xhr.setRequestHeader("X-CSRF-Token", csrfToken);
 
     xhr.upload.onprogress = (event) => {

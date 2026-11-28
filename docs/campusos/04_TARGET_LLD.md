@@ -84,3 +84,9 @@ All outputs are proposals unless consumed by a separately authorized service com
 | Prediction | Period metrics and asset history → scored risk with horizon and model version | Read aggregated scoped features. Abstain if data coverage is insufficient. No auto-dispatch. |
 | Verification | Authorized before/after evidence → advisory outcome and cautions | Scoped pair read. Ask for better evidence or fall back to manual. Reporter or authorized verifier decides. |
 | Communication | Confirmed facts, audience and policy → editable structured draft | Read scoped status and templates. Template fallback. Explicit approval of exact communication before delivery. |
+
+## Portal session boundaries
+
+Browser routes select the student, staff, or administrator scope. The API client sends that scope on API calls, including uploads, and evidence links carry the same scope. Authentication selects the corresponding HttpOnly session cookie and checks the scope embedded in the token before looking up its stored hash. Each scope has its own CSRF cookie and logout revokes only the selected session. Browser workspace caches are isolated by portal. The legacy API routes still accept the original unscoped session cookie for existing clients.
+
+The scope selector cannot grant a role. Restricted sign-in checks the account's active membership, and each campus request checks role, campus and department against its current membership. The portals share committed incidents and work orders through the existing routing and authorization services. A submission becomes visible to the assigned department when its work order commits.

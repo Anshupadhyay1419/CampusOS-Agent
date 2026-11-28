@@ -4,11 +4,11 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from app.core.config import get_settings
 from app.core.database import DbSession
 from app.core.errors import CSRFError, UnauthenticatedError
 from app.core.security import is_valid_csrf_token
 from app.modules.auth import service
+from app.modules.auth.cookies import request_portal, session_token_for
 from app.modules.users.models import User
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -22,10 +22,11 @@ CSRF_EXEMPT_PATHS = {
 
 
 def get_current_user(request: Request, db: DbSession) -> User:
-    token = request.cookies.get(get_settings().session_cookie_name)
+    token = session_token_for(request)
     user = service.get_user_for_session_token(db, token) if token else None
     if user is None:
         raise UnauthenticatedError("Please log in to continue.")
+    db.info["campus_portal"] = request_portal(request)
     return user
 
 
@@ -38,8 +39,7 @@ def verify_csrf(request: Request) -> None:
     session cookie are checked; everything else passes straight through."""
     if request.method in SAFE_METHODS or request.url.path in CSRF_EXEMPT_PATHS:
         return
-    settings = get_settings()
-    session_token = request.cookies.get(settings.session_cookie_name)
+    session_token = session_token_for(request)
     if session_token is None:
         return  # not logged in: the route itself will reject the request if it needs auth
     if not is_valid_csrf_token(session_token, request.headers.get("X-CSRF-Token")):

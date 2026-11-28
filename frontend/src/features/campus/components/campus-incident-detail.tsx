@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 
 import { campusApi, type Action, type CampusCatalog, type Incident, type Role } from "@/features/campus/api";
 import { API_BASE } from "@/lib/api-client";
+import { portalApiPath } from "@/lib/portal-session";
 import { useHydrated, useHydrationSafeQuery } from "@/lib/hydration";
 
 const humanize = (text: string) => text.replaceAll("_", " ");
@@ -105,8 +106,8 @@ export function CampusIncidentDetail({
         <ul className="obs-evidence">
           {evidence.data?.map((photo, index) => (
             <li key={photo.id}>
-              <a href={`${API_BASE}${incidentPath}/evidence/${photo.id}`} target="_blank" rel="noreferrer">
-                <Image src={`${API_BASE}${incidentPath}/evidence/${photo.id}`} alt="" width={240} height={160} unoptimized />
+              <a href={`${API_BASE}${portalApiPath(`${incidentPath}/evidence/${photo.id}`, role)}`} target="_blank" rel="noreferrer">
+                <Image src={`${API_BASE}${portalApiPath(`${incidentPath}/evidence/${photo.id}`, role)}`} alt="" width={240} height={160} unoptimized />
                 {photo.kind === "report" ? "Reported issue" : "Completed work"} photo {index + 1}
               </a>
             </li>

@@ -208,3 +208,4 @@
 .obs-explorer-charts meter::-webkit-meter-bar { background:var(--workspace-elevated); border:0; border-radius:99px; }
 .obs-explorer-charts meter::-webkit-meter-optimum-value { background:var(--workspace-accent); border-radius:99px; }
 .obs-explorer-charts meter::-moz-meter-bar { background:var(--workspace-accent); border-radius:99px; }
+.obs-queue-layout[data-view="overview"] .obs-requests { order:-1; }

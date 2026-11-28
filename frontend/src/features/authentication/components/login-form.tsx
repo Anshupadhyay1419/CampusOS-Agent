@@ -37,9 +37,12 @@ export function LoginForm({ portal }: { portal?: "student" | "admin" | "staff" }
     try {
       await login.mutateAsync(values);
       const target = getSafeRedirect(searchParams.get("next"), portal ? rolePath[portal] : "/campus");
-      if (restricted && portal) {
+      if (portal) {
         const destination = rolePath[portal];
-        router.replace(target.split(/[?#]/)[0] === destination ? target : destination);
+        const targetPath = target.split(/[?#]/)[0];
+        const samePortal = targetPath === destination ||
+          (portal === "admin" && ["/studio/agents", "/admin/explorer"].includes(targetPath));
+        router.replace(samePortal ? target : destination);
       } else {
         router.replace(target);
       }

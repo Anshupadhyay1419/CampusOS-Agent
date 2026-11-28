@@ -302,12 +302,12 @@ export function CampusReport({
           </div>}
           </div>
         )}
-        {step === 0 && <div className="obs-shortcuts">{shortcuts.filter(([,category]) => category in catalog.categories).map(([label,category,Icon]) =>
+        {step === 0 && <details><summary className="cursor-pointer text-sm">Browse issue types</summary><div className="obs-shortcuts mt-2">{shortcuts.filter(([,category]) => category in catalog.categories).map(([label,category,Icon]) =>
           <button key={category} type="button" className="obs-chip" aria-pressed={values.category === category}
             onClick={() => { form.setValue("category", category); document.getElementById("obs-description")?.focus(); }}>
             <Icon size={14} aria-hidden />{label}
           </button>
-        )}</div>}
+        )}</div></details>}
         {step === 2 && <>
           <Select value={values.location ?? ""} onValueChange={(value) => { form.setValue("location", value, {shouldValidate:true}); setEditedComplaint(null); }}>
             <SelectTrigger aria-label="Campus location" className="obs-select"><SelectValue placeholder="Choose campus location" /></SelectTrigger>
