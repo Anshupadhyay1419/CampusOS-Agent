@@ -15,8 +15,8 @@ CampusOS AI is a Bennett University campus help desk prototype. Students can rep
 ## Evaluator demo accounts
 
 These public credentials are for a dedicated **read-only synthetic workspace**.
-All three users can view the same example chair repair from their respective
-portals. Evaluator accounts cannot submit reports, alter work orders, change
+All three users can inspect a pending chair repair and the event
+timeline of a second case that staff completed and the student verified. Evaluator accounts cannot submit reports, alter work orders, change
 routing policies, publish guidance, or update account settings.
 
 | Role | Direct Vercel sign-in | Demo email |

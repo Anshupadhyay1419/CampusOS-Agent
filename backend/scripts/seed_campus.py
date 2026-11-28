@@ -19,7 +19,7 @@ from app.modules.campus_operations.models import (
     CampusMembership,
     CampusSite,
 )
-from app.modules.campus_operations.schemas import SubmitIncident
+from app.modules.campus_operations.schemas import Action, SubmitIncident, TransitionCommand
 from app.modules.routing.contracts import RoutingConfiguration
 from app.modules.users.models import User
 from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
@@ -146,6 +146,34 @@ def seed_evaluator(db: Session) -> None:
             location=HOSTEL_LOCATION,
         ),
     )
+    staff = db.scalar(select(User).where(User.email == "evaluator-department@campusos.example"))
+    assert staff is not None
+    completed = service.submit(
+        db,
+        NORTH.id,
+        student.id,
+        SubmitIncident(
+            request_id=uuid5(NAMESPACE_URL, "campusos.example/evaluator/resolved-chair"),
+            category="furniture-damage",
+            description="Synthetic evaluator example: a loose chair leg was reported for repair.",
+            location=HOSTEL_LOCATION,
+        ),
+    )
+    progression = (
+        ("assigned", staff.id, Action.ACKNOWLEDGE, None),
+        ("acknowledged", staff.id, Action.START, None),
+        ("in_progress", staff.id, Action.PROPOSE_COMPLETION, "Demo: refitted the chair leg."),
+        ("completion_proposed", student.id, Action.VERIFY, "Demo: the chair is stable."),
+    )
+    for status, actor, action, note in progression:
+        if completed.work_status == status:
+            completed = service.transition(
+                db,
+                NORTH.id,
+                actor,
+                completed.id,
+                TransitionCommand(action=action, version=completed.version, note=note),
+            )
 
 
 def main() -> None:
@@ -163,7 +191,7 @@ def main() -> None:
             raise SystemExit("Evaluator seeding requires EVALUATOR_DEMO and campusos_evaluator.")
         with SessionLocal() as db:
             seed_evaluator(db)
-        print("Read-only evaluator accounts and an example incident are available.")
+        print("Read-only evaluator accounts and two example incidents are available.")
         return
     if (
         settings.app_env != "development"

@@ -245,3 +245,37 @@ embedding similarity, clustering and real-world recall evaluation still open.
 
 The public DeadlineRadar README illustrates clear entry links and concise
 capability summaries. CampusOS uses its own workflow, architecture and code.
+
+## Evaluator deployment verification checkpoint
+
+The isolated evaluator database contains an assigned chair report and a
+resolved chair report. The resolved case is generated through the production
+service transitions for acknowledgement, work start, proposed completion and
+student verification. Re-running the seed preserves the case and its event
+history. Evaluator credentials remain read-only over HTTP.
+
+The [HTTP smoke checker](../../backend/scripts/check_evaluator.py) passed for
+student, department and administrator against a local FastAPI instance backed
+by the dedicated PostgreSQL database. It checked API readiness, account and
+role scope, and the shared repair history. The deployed Vercel homepage
+returned HTTP 200 and its API health route returned HTTP 404. Hosted backend,
+worker and inference remain pending. The synthetic repair fixture uses the
+normal state transitions with manually seeded issue details.
+
+### Local Gemma smoke benchmark
+
+A separate run used actual Ollama Gemma 3 4B and the campus perception,
+routing and retrieval services against the same isolated database. Each
+synthetic case was run once.
+
+| Case | Expected and observed category | Routed department | First guidance result | End-to-end check time |
+|---|---|---|---|---:|
+| Damaged-chair photo and description | furniture-damage | Demo Facilities Management | Expected synthetic guidance | 29.52 s |
+| Hostel Wi-Fi description | wifi-network | Demo IT and Network Services | Expected synthetic guidance | 8.89 s |
+
+Classification, routing and first-source checks passed on both cases. Elapsed
+time includes local inference, routing and retrieval. The fixture has a single
+seeded guidance document. It does not estimate general accuracy, hallucination
+rate, retrieval relevance under competition, or production throughput.
+
+The full backend suite passed 537 tests. Ruff lint and formatting passed.

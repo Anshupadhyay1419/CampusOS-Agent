@@ -416,8 +416,18 @@ def test_evaluator_portals_share_only_synthetic_read_only_incident(client, db, m
         ]
         path = f"/api/v1/campus/{NORTH.id}/incidents"
         incidents = client.get(path, params=params).json()
-        assert len(incidents) == 1
-        assert incidents[0]["description"].startswith("Synthetic evaluator example")
+        assert {incident["status"] for incident in incidents} == {"assigned", "resolved"}
+        assert all(
+            item["description"].startswith("Synthetic evaluator example") for item in incidents
+        )
+        resolved = next(item for item in incidents if item["status"] == "resolved")
+        events = client.get(f"{path}/{resolved['id']}/events", params=params).json()
+        assert [event["action"] for event in reversed(events) if event["version"] > 1] == [
+            "acknowledge",
+            "start",
+            "propose_completion",
+            "verify",
+        ]
         assert client.get(f"/api/v1/campus/{SOUTH.id}/incidents", params=params).status_code == 404
         blocked = client.patch(
             "/api/v1/users/me",
