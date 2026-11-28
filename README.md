@@ -101,3 +101,7 @@ The seed prompts for the demo password and preserves existing passwords. Open th
 - Full eight-agent lifecycle orchestration, external email, SLA escalation, restricted grievances, semantic clustering and predictive accuracy evaluation remain open. CampusOS could reduce time spent finding the right queue and writing reports. Those outcomes have yet to be measured in a campus pilot.
 
 Legacy CivicPulse routes remain available in the same application. See [developer setup](docs/development.md), [legacy architecture](docs/architecture.md) and [CampusOS low-level design](docs/campusos/04_TARGET_LLD.md).
+
+## License and attribution
+
+Copyright (c) 2026 Ansh Upadhyay for his original CampusOS AI contributions, licensed under the [MIT License](LICENSE). Keep applicable copyright, license, and attribution notices when copying, modifying, redistributing, or rebranding the project. See [NOTICE.md](NOTICE.md) for contributor and third-party credits.

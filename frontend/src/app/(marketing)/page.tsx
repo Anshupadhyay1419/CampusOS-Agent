@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Ansh Upadhyay for original CampusOS AI contributions.
 import Image from "next/image";
 ﻿import Link from "next/link";
 import { ArrowDown, ArrowRight, Building2, ClipboardCheck, Route } from "lucide-react";
@@ -37,6 +38,9 @@ export default function HomePage() {
           </div>
         </section>
       </main>
+      <footer className="px-4 py-6 text-center text-sm text-muted-foreground">
+        &copy; 2026 Ansh Upadhyay for original CampusOS AI contributions.
+      </footer>
     </div>
   );
 }

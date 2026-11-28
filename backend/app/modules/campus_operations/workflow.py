@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Ansh Upadhyay for original CampusOS AI contributions.
 """Execute scoped review steps and persist their redacted journal."""
 
 from collections.abc import Callable
