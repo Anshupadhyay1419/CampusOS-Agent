@@ -225,7 +225,7 @@ function AgentStudio({ path }: { path: string }) {
             .map((event) => <li key={event.node}>
               <details>
                 <summary><span>{event.node}</span><span>{event.status}</span></summary>
-                <p>Attempt {event.attempt} <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time></p>
+                <p>Attempt {event.attempt}{event.duration_ms != null && ` / ${event.duration_ms} ms`} <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time></p>
               </details>
             </li>)}
         </ol> : <ol className="obs-run-timeline" aria-label="Recorded execution milestones">

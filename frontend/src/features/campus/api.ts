@@ -123,7 +123,7 @@ export interface AgentRun {
   status: string;
   used_image: boolean;
   error_code: string | null;
-  steps: { node: string; status: "running" | "completed" | "failed"; attempt: number; at: string }[];
+  steps: { node: string; status: "running" | "completed" | "failed"; attempt: number; at: string; duration_ms?: number | null }[];
   started_at: string;
   updated_at: string;
 }

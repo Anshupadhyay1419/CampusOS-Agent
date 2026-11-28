@@ -71,6 +71,7 @@ class ExecutionStep(DomainContract):
     status: Literal["running", "completed", "failed"]
     attempt: int
     at: str
+    duration_ms: int | None = None
 
 
 class AgentRunRead(DomainContract):

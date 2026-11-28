@@ -1,6 +1,7 @@
 """Execute scoped review steps and persist their redacted journal."""
 
 from collections.abc import Callable
+from time import monotonic
 from typing import TypedDict
 from uuid import UUID
 
@@ -76,9 +77,15 @@ def run_review(
     steps: list[dict] = []
     insights: ReviewInsights | None = None
 
-    def journal(node: str, status: str) -> None:
+    def journal(node: str, status: str, duration_ms: int | None = None) -> None:
         steps.append(
-            {"node": node, "status": status, "attempt": attempt, "at": utc_now().isoformat()}
+            {
+                "node": node,
+                "status": status,
+                "attempt": attempt,
+                "at": utc_now().isoformat(),
+                "duration_ms": duration_ms,
+            }
         )
         run.result = {"steps": list(steps)}
         db.commit()
@@ -86,12 +93,13 @@ def run_review(
     def node(name: str, execute: Callable[[ReviewState], ReviewState]):
         def execute_logged(state: ReviewState) -> ReviewState:
             journal(name, "running")
+            started = monotonic()
             try:
                 result = execute(state)
             except Exception:
-                journal(name, "failed")
+                journal(name, "failed", int((monotonic() - started) * 1000))
                 raise
-            journal(name, "completed")
+            journal(name, "completed", int((monotonic() - started) * 1000))
             return result
 
         return execute_logged
