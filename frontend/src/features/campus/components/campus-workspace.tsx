@@ -225,6 +225,7 @@ function AgentStudio({ path }: { path: string }) {
             .map((event) => <li key={event.node}>
               <details>
                 <summary><span>{event.node}</span><span>{event.status}</span></summary>
+                {event.depends_on && <p>Depends on {event.depends_on}</p>}
                 <p>Attempt {event.attempt}{event.duration_ms != null && ` / ${event.duration_ms} ms`} <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time></p>
               </details>
             </li>)}

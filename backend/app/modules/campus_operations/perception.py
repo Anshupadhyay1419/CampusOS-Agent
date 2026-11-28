@@ -72,6 +72,7 @@ class ExecutionStep(DomainContract):
     attempt: int
     at: str
     duration_ms: int | None = None
+    depends_on: str | None = None
 
 
 class AgentRunRead(DomainContract):
@@ -237,7 +238,7 @@ def draft_language(
             "category": category,
             "campus_guidance": [source.excerpt for source in sources],
         }
-    ).replace("<", "\u003c")
+    ).replace("<", "\\u003c")
     run = CampusAgentRun(
         campus_id=campus_id,
         actor_id=actor_id,

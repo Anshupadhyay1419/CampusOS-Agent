@@ -111,3 +111,76 @@ Remaining: unified eight-agent orchestration, a general authorized tool broker, 
 ## Builderthon submission checkpoint
 
 The root README, SUBMISSION.md and RUBRIC_COVERAGE.md describe the current prototype and the public organizer requirements. Checked-in student screenshots show synthetic demo data on desktop and mobile. Agent Studio now records elapsed milliseconds for each new review step. Older runs remain readable. This is a journaled review pipeline with separately executed Perception, delivery and verification. Prediction remains descriptive, based on observed recurring reports. The organizer still needs team details and a demo video URL.
+
+## Excellence upgrade checkpoint
+
+Complaint review revalidates the selected route and retrieves current guidance
+before reusing a completed draft. If retrieved citations differ from the
+checkpoint, the worker generates a fresh draft rather than serving stale
+guidance. Draft prompts escape untrusted opening angle brackets inside their
+JSON payload. Agent Studio exposes recorded dependencies between review steps.
+Existing traces without dependency data remain readable.
+
+The statuses below cover the requested upgrade scope. **Verified** refers to
+implemented behavior with automated or directly observed evidence. **Partial**
+marks a narrower working implementation. **Open** marks unfinished work.
+
+| # | Task | Status and evidence |
+|---|---|---|
+| 1 | Unified eight-agent lifecycle | Partial. Durable complaint-review sequence only. |
+| 2 | Independent structured reasoning | Partial. Structured vision, drafting, and repair advice. |
+| 3 | Dynamic branching | Verified for draft reuse versus fresh generation. |
+| 4 | Agent state exchange | Partial. Typed shared review state within the worker. |
+| 5 | Authorized tool broker | Open. Scoped services exist, with no generalized broker. |
+| 6 | Durable shared state and scoped memory | Partial. Job, checkpoint and journal scoped to campus and student. |
+| 7 | Checkpoint recovery | Verified by PostgreSQL recovery regression. |
+| 8 | Bounded retries and failure handling | Verified for current queue and fallback paths. |
+| 9 | Interactive execution graph | Partial. Expandable step journal includes recorded dependencies and timing. |
+| 10 | Routing and human approval | Verified by workflow and submission tests. |
+| 11 | Embedding duplicate detection | Open. |
+| 12 | Semantic or hybrid RAG | Partial. Scoped lexical retrieval serves versioned citations. |
+| 13 | Retrieval relevance evaluation | Open. |
+| 14 | Incident clustering | Open. |
+| 15 | Context-aware priority | Partial. Advisory deterministic rules. |
+| 16 | Predictive maintenance and confidence | Open. |
+| 17 | Recurring issues and hotspots | Partial. Campus Explorer displays scoped repeat counts. |
+| 18 | Campus relationship graph | Open. |
+| 19 | Historical resolution recommendations | Partial. Current drafting uses guidance, without historical recommendation scoring. |
+| 20 | Authorized external email | Open. |
+| 21 | Durable email outbox | Open. |
+| 22 | SLA policies and monitoring | Open. |
+| 23 | Automated reminders and escalation | Open for CampusOS. |
+| 24 | Confidential grievances | Open. |
+| 25 | Staff and role management | Partial. Preassigned staff authorization exists. |
+| 26 | Multiple department memberships | Open. |
+| 27 | Administrator approval center | Partial. Manual triage exists. |
+| 28 | Student photo-first reporting | Verified by previous Playwright walkthrough and live Gemma capture. |
+| 29 | Administrator intelligence workspace | Partial. Explorer, configuration, search and Studio are implemented. |
+| 30 | Department work order workspace | Verified by previous Playwright lifecycle and scope tests. |
+| 31 | Live execution visualization | Partial. Polling displays persisted runs and dependencies. |
+| 32 | Split-panel analysis and review | Verified by checked-in browser captures. |
+| 33 | Loading, empty and recovery states | Partial. Existing states and manual fallback cover key paths. |
+| 34 | Responsive, keyboard and theme coverage | Partial. Desktop/mobile checks exist. Full accessibility and theme audit open. |
+| 35 | Browser screenshot refinement | Partial. Existing captures available. No new visual refinement in this checkpoint. |
+| 36 | Vercel frontend | Verified by earlier HTTP checks on home and role login routes. |
+| 37 | Hosted FastAPI and PostgreSQL | Open. |
+| 38 | Hosted worker and multimodal inference | Open. |
+| 39 | Production settings and private storage | Partial. Deployment requirements documented. Hosted configuration pending. |
+| 40 | Public lifecycle verification | Open. Frontend health proxy previously returned 404. |
+| 41 | Live multi-agent lifecycle | Partial. Prior Gemma review and simulated repair runs were separate. |
+| 42 | Campus-specific AI quality benchmark | Open. Existing model evaluation covers legacy CivicPulse cases. |
+| 43 | Interruption, retries and provider failure tests | Partial. Queue and recovery regressions cover current paths. |
+| 44 | Load and performance testing | Open. |
+| 45 | Prompt injection resistance | Partial. Delimiter regression verifies encoding. Model red-team evaluation open. |
+| 46 | Authorization and privacy | Verified for covered role, cross-campus and evidence checks. |
+| 47 | Production monitoring and logging | Partial. Health endpoint and execution history exist. Hosted monitoring open. |
+| 48 | Automated regression and migration verification | Verified. Backend suite, 119 frontend tests, lint, TypeScript, production build and Alembic drift check passed. |
+| 49 | Student feedback and usability evidence | Open. |
+| 50 | Baseline comparison and timing measurements | Open. |
+| 51 | Demo and public rubric evidence | Partial. Local MP4 verified, public video URL and official weights unavailable. |
+| 52 | Repository and submission documentation | Partial. Current architecture, notices and evidence are indexed. |
+
+Use the [architecture diagrams](../../README.md#architecture), [evidence matrix](../../RUBRIC_COVERAGE.md)
+and [deployment notes](../deployment.md) to resume evaluation. Legacy model runs
+are documented in the [CivicPulse evaluation report](../../output/model-evaluation/README.md).
+No revised competition score has been assigned.

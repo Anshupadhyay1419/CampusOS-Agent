@@ -79,6 +79,7 @@ def run_review(
     insights: ReviewInsights | None = None
 
     def journal(node: str, status: str, duration_ms: int | None = None) -> None:
+        dependency = next((step["node"] for step in reversed(steps) if step["node"] != node), None)
         steps.append(
             {
                 "node": node,
@@ -86,6 +87,7 @@ def run_review(
                 "attempt": attempt,
                 "at": utc_now().isoformat(),
                 "duration_ms": duration_ms,
+                "depends_on": dependency,
             }
         )
         run.result = {"steps": list(steps)}
@@ -131,8 +133,6 @@ def run_review(
         }
 
     def write(state: ReviewState) -> ReviewState:
-        if recovered is not None:
-            return {"draft": perception.DraftLanguageRead.model_validate(recovered)}
         return {
             "draft": perception.draft_language(
                 db,
@@ -150,12 +150,20 @@ def run_review(
         ("investigation", investigation),
         ("priority", priority),
         ("knowledge", guidance),
-        ("recover_draft" if recovered is not None else "drafting", write),
     )
     output: ReviewState = {}
     try:
         for name, execute in agents:
             output.update(node(name, execute)(output))
+        checkpoint = (
+            perception.DraftLanguageRead.model_validate(recovered)
+            if recovered is not None
+            else None
+        )
+        if checkpoint is not None and checkpoint.sources == output["sources"]:
+            output.update(node("recover_draft", lambda _: {"draft": checkpoint})(output))
+        else:
+            output.update(node("drafting", write)(output))
     except Exception as exc:
         run.status = "failed"
         run.error_code = getattr(exc, "code", "WORKFLOW_ERROR")
