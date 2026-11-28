@@ -246,6 +246,34 @@ def test_public_account_can_enroll_only_as_student(client, db, monkeypatch):
     assert client.get(f"/api/v1/campus/{NORTH.id}/agent-runs").status_code == 404
 
 
+def test_review_duplicate_suggestions_only_show_own_matching_open_reports(client, db, monkeypatch):
+    from app.core.config import get_settings
+
+    seed_campus(db, DEMO_PASSWORD)
+    monkeypatch.setattr(get_settings(), "enable_simulation", True)
+    _login(client, "student")
+    description = "Broken wooden chair with cracked seat"
+    foreign = _submit(client, description=description)
+    assert foreign.status_code == 201
+    assert register(client).status_code == 201
+    assert (
+        client.post("/api/v1/campus/enroll-student", headers=csrf_headers(client)).status_code
+        == 200
+    )
+    own = _submit(client, description=description)
+    assert own.status_code == 201
+    assert _submit(client, description="Table leg missing a bolt").status_code == 201
+    endpoint = f"/api/v1/campus/{NORTH.id}/review-insights"
+    report = {
+        "description": "Cracked seat on broken wooden chair",
+        "category": "furniture-damage",
+        "location": HOSTEL_LOCATION.model_dump(mode="json"),
+    }
+    response = client.post(endpoint, json=report, headers=csrf_headers(client))
+    assert response.status_code == 200, response.text
+    assert [match["id"] for match in response.json()["possible_duplicates"]] == [own.json()["id"]]
+
+
 def test_restricted_login_requires_preassigned_role(client, db):
     seed_campus(db, DEMO_PASSWORD)
     for portal, account in (

@@ -164,6 +164,7 @@ export const campusApi = {
   }[]>(`${path}/search?q=${encodeURIComponent(term)}`),
   reviewInsights: (path: string, body: object) => api.post<{
     priority: string; related_building_reports: number | null;
+    possible_duplicates: { id: string; category: string; location_label: string; status: string }[];
   }>(`${path}/review-insights`, body),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),

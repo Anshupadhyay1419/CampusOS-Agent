@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BedDouble, Camera, Armchair, Droplet, GraduationCap, Plus as PlusIcon, Shield, Sparkles, Utensils, WashingMachine, Wifi, X, Zap } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -241,7 +242,8 @@ export function CampusReport({
     ["Electrical", "electrical", Zap], ["Water", "plumbing-water", Droplet],
     ["Food", "dining-sanitation", Utensils], ["Laundry", "laundry", WashingMachine], ["Other", "other", PlusIcon],
   ] as const;
-  const locationLabel = catalog.locations.find((item) => item.path.at(-1) === values.location)?.label;
+  const selectedLocation = catalog.locations.find((item) => item.path.at(-1) === values.location);
+  const locationLabel = selectedLocation?.label;
   const recipient = currentPreview?.recommended_department?.name ?? "Campus Operations";
   const complaint = currentPreview && (editedComplaint ?? {
     subject: writing?.subject ?? `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
@@ -396,6 +398,18 @@ export function CampusReport({
             {insights.data && <p>{insights.data.priority}</p>}
             {!!insights.data?.related_building_reports && <p>{insights.data.related_building_reports} similar reports by category in this building over the last 30 days.</p>}
           </div>}
+          {!!insights.data?.possible_duplicates?.length && <section className="obs-assist" aria-label="Possible duplicate reports">
+            <strong>You may have reported this already</strong>
+            <p>Check your open reports before sending another request.</p>
+            <ul>
+              {insights.data.possible_duplicates.map((match) => <li key={match.id}>
+                <Link className="underline" target="_blank" rel="noopener noreferrer"
+                  href={{ pathname: "/student", query: { campus: selectedLocation?.path[0], view: "incident", incident: match.id } }}>
+                  {match.category} / {match.location_label} / {match.status.replaceAll("_", " ")} (opens in a new tab)
+                </Link>
+              </li>)}
+            </ul>
+          </section>}
           </aside>
           </div>
           <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(2)}>Back</button>

@@ -232,3 +232,16 @@ checks passed. The two-document retrieval fixture returned the expected first
 result for all three query variants and no results for stop words alone. The
 public frontend and GitHub demo page returned HTTP 200. The public API health
 route returned HTTP 404.
+
+## Duplicate awareness checkpoint
+
+The student review screen links to possible duplicate reports in a separate
+tab so the current draft stays open. Suggestions are scoped to the caller and
+campus. Matching considers open reports from the previous 30 days in the same
+category, exact location and asset, then ranks word-set overlap across up to
+50 recent candidates. The API returns at most three minimal report summaries.
+Sending a new complaint remains available. This is lexical screening, with
+embedding similarity, clustering and real-world recall evaluation still open.
+
+The public DeadlineRadar README illustrates clear entry links and concise
+capability summaries. CampusOS uses its own workflow, architecture and code.

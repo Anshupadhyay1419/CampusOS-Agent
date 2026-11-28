@@ -138,6 +138,7 @@ class IncidentSearchHit(DomainContract):
 class ReviewInsights(DomainContract):
     priority: str
     related_building_reports: int | None
+    possible_duplicates: list[IncidentSearchHit] = Field(default_factory=list)
 
 
 class DirectoryHit(DomainContract):

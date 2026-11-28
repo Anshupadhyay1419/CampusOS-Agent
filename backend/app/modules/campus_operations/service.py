@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -40,7 +41,7 @@ from app.modules.campus_operations.schemas import (
     TransitionCommand,
 )
 from app.modules.evidence.image_validation import validate_and_clean_image
-from app.modules.incidents.contracts import IncidentReportInput
+from app.modules.incidents.contracts import ISSUE_LABELS, IncidentReportInput
 from app.modules.routing.contracts import RoutingDecision, RoutingOutcome
 from app.modules.routing.service import route_report
 from app.modules.users.models import User
@@ -316,6 +317,45 @@ def asset_history(db: Session, member: CampusMembership, asset_id: UUID) -> Asse
     )
 
 
+def _owned_report_matches(
+    db: Session, campus_id: UUID, user_id: UUID, report: IncidentReportInput
+) -> list[IncidentSearchHit]:
+    terms = set(re.findall(r"[^\W_]{3,}", report.description.casefold()))
+    if not terms:
+        return []
+    candidates = db.scalars(
+        select(CampusIncident)
+        .where(
+            CampusIncident.campus_id == campus_id,
+            CampusIncident.reporter_id == user_id,
+            CampusIncident.category == report.category,
+            CampusIncident.location == report.location.model_dump(mode="json"),
+            CampusIncident.asset_id == report.asset_id,
+            CampusIncident.status.not_in(("resolved", "cancelled")),
+            CampusIncident.created_at >= utc_now() - timedelta(days=30),
+        )
+        .order_by(CampusIncident.created_at.desc(), CampusIncident.id)
+        .limit(50)
+    )
+    matches = []
+    for candidate in candidates:
+        other = set(re.findall(r"[^\W_]{3,}", candidate.description.casefold()))
+        overlap = len(terms & other) / len(terms | other)
+        if overlap >= 0.75:
+            matches.append((overlap, candidate))
+    matches.sort(key=lambda match: match[0], reverse=True)
+    category = ISSUE_LABELS.get(report.category, report.category)
+    return [
+        IncidentSearchHit(
+            id=incident.id,
+            category=category,
+            location_label=incident.location_label,
+            status=incident.status,
+        )
+        for _, incident in matches[:3]
+    ]
+
+
 def review_insights(
     db: Session, campus_id: UUID, user_id: UUID, report: IncidentReportInput
 ) -> ReviewInsights:
@@ -341,6 +381,9 @@ def review_insights(
         if report.severity in {"high", "critical"}
         else "Standard review",
         related_building_reports=related if related >= 3 else None,
+        possible_duplicates=_owned_report_matches(db, campus_id, user_id, report)
+        if decision.outcome != RoutingOutcome.INVALID_INPUT
+        else [],
     )
 
 

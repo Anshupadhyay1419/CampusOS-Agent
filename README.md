@@ -16,7 +16,7 @@ CampusOS AI is a Bennett University campus help desk prototype. Students can rep
 
 | Portal | What you can do |
 |---|---|
-| **Student** | Upload a photo or describe the issue, confirm the campus location, edit and approve the complaint, track updates, and confirm or reopen the repair. Cancel before staff accept the work. |
+| **Student** | Upload a photo or describe the issue, confirm the campus location, check your possible duplicate reports, edit and approve the complaint, track updates, and confirm or reopen the repair. Cancel before staff accept the work. |
 | **Department** | Open assigned incidents, acknowledge and start work, ask the student for clarification, and attach completion evidence for verification. |
 | **Administrator** | Triage unmatched incidents, inspect trends and asset history in Campus Explorer, publish campus guidance, preview and update routing policies, and inspect actual execution records in Agent Studio. |
 

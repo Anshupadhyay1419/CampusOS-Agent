@@ -178,3 +178,12 @@ Read [portal setup and the demo sequence](../department/README.md).
 PUT /api/v1/users/me/settings accepts notification_preferences (followup_ready, status_changes) and privacy_settings (include_name_in_complaints, share_exact_coordinates). Both groups use booleans and reject unknown settings. User responses expose the saved preferences with true defaults. Existing letters are unchanged. POST /api/v1/users/me/password accepts current_password and new_password (8?128 characters, letter and digit), rate limited to 5/min; success revokes every session and requires a new login.
 
 GET /api/v1/notifications returns unread_count and the newest 30 enabled audit events with id, complaint_id, description, created_at and unread. POST /api/v1/notifications/mark-seen accepts through_id from the displayed feed. The monotonic sequence cursor leaves newer events unread and another user's event returns 404. Preference filters affect the bell, not dashboard actions or the audit trail. Both writes require CSRF.
+
+## CampusOS report review
+
+`POST /api/v1/campus/{campus_id}/review-insights` accepts the report category,
+description, confirmed location and optional asset. A student session and CSRF
+token are required. The response contains the advisory priority, a thresholded
+building report count, and `possible_duplicates`. Each duplicate summary
+contains the student's incident ID, category, location label and status.
+The route performs no submission and does not modify existing incidents.
