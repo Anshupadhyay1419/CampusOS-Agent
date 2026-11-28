@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, StringConstraints
-from sqlalchemy import func, select, update
+from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
@@ -95,9 +95,14 @@ def retrieve(db: Session, campus_id: UUID, actor_id: UUID, query: str) -> list[C
     terms = list(dict.fromkeys(re.findall(r"[^\W_]{3,}", query.casefold())))[:12]
     if not terms:
         return []
-    text = Document.title + " " + Document.body
-    vector = func.to_tsvector("english", text)
-    match = func.websearch_to_tsquery("english", " OR ".join(terms))
+    title = func.setweight(func.to_tsvector("english", Document.title), literal_column("'A'"))
+    body = func.setweight(func.to_tsvector("english", Document.body), literal_column("'D'"))
+    vector = title.op("||")(body).self_group()
+    # Parse each token as plain text, so words such as OR never become query operators.
+    match = func.plainto_tsquery("english", terms[0])
+    for term in terms[1:]:
+        match = match.op("||")(func.plainto_tsquery("english", term))
+    match = match.self_group()
     rows = db.execute(
         select(
             Document,

@@ -21,7 +21,7 @@ The organizer form still requires a YouTube or Google Drive video URL and team d
 
 The [Vercel frontend preview](https://campusos-agent-frontend.vercel.app)
 serves the landing page and three role sign-in pages. Its backend health check
-returned HTTP 404 during deployment verification. Use the local setup for the
+returned HTTP 404 when rechecked for the zero-cost checkpoint. The GitHub demo video page returned HTTP 200. Use the local setup for the
 full workflow.
 
 ## 75-second live demo script

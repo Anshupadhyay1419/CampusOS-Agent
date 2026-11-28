@@ -25,7 +25,7 @@ The three portals keep separate browser sessions. Campus membership, department 
 ## How AI and routing work
 
 1. **Analyze the report.** Ollama runs Gemma 3 4B locally. Photo analysis suggests a category and describes visible evidence. The student reviews the suggestion and confirms the location.
-2. **Check routing and retrieve guidance.** Versioned rules select an eligible department or send the case to administrator triage. The review worker checks related reports and priority, retrieves relevant active guidance from PostgreSQL, and attaches citations to the editable draft.
+2. **Check routing and retrieve guidance.** Versioned rules select an eligible department or send the case to administrator triage. The review worker checks related reports and priority, retrieves active guidance using title-weighted PostgreSQL full-text search, and attaches citations to the editable draft.
 3. **Approve and deliver.** Student approval binds the exact message, evidence, and routing policy version. The backend creates the internal incident and work order idempotently.
 4. **Verify the repair.** Staff submit completion evidence. The model can offer an advisory comparison and abstain when evidence is uncertain. The student confirms the repair or reopens the incident.
 

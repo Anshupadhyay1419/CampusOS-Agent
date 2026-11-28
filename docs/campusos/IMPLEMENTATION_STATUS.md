@@ -184,3 +184,51 @@ Use the [architecture diagrams](../../README.md#architecture), [evidence matrix]
 and [deployment notes](../deployment.md) to resume evaluation. Legacy model runs
 are documented in the [CivicPulse evaluation report](../../output/model-evaluation/README.md).
 No revised competition score has been assigned.
+
+## Zero-cost implementation checkpoint
+
+This increment improves the existing PostgreSQL retrieval and readiness checks
+without adding dependencies or provisioning infrastructure. Retrieval weights
+titles more heavily than body text and interprets each search token as plain
+text. It still filters to active documents within the caller's campus.
+The API readiness route sends HTTP 503 when PostgreSQL is unavailable and
+disables caching so a monitoring client cannot reuse an old success response.
+
+### 48-item scope
+
+| Items | Current status |
+|---|---|
+| 1 Eight-agent orchestration, 2 independent reasoning, 3 dynamic branching, 4 inter-agent communication | Partial. Structured AI outputs and conditional draft recovery exist in separate execution paths. |
+| 5 Tool broker, 6 shared memory, 7 checkpoints and recovery, 8 execution visualization, 9 local Gemma | Broker and lifecycle memory open. PostgreSQL draft recovery and local Gemma verified previously. Studio shows journaled steps, dependencies, attempts and failures. |
+| 10 Semantic duplicates, 11 hybrid retrieval, 12 retrieval evaluation, 13 clustering | Semantic and clustering work open. Weighted lexical retrieval passes a small synthetic ranking fixture. |
+| 14 Priority, 15 hotspots, 16 historical recommendations, 17 relationship graphs, 18 predictive maintenance | Deterministic priority and repeat counts exist. Historical recommendations, relationship graphs and validated prediction open. |
+| 19 SMTP, 20 outbox, 21 SLA monitoring, 22 reminders, 23 escalation, 24 confidential grievances | Open for CampusOS. |
+| 25 Staff and role management, 26 multiple memberships, 27 approval center | Scoped staff roles and admin triage exist. Staff editor, multiple memberships and separate approval center open. |
+| 28 Student UI, 29 administrator UI, 30 department UI, 31 execution UI, 32 accessibility and themes, 33 visual verification | Existing working portals, recorded execution UI and prior mobile/desktop captures. Full accessibility, theme and new screenshot pass remain open. |
+| 34 Vercel, 35 hosted FastAPI, 36 hosted database, 37 hosted worker, 38 hosted inference, 39 private storage, 40 secure public verification | Vercel frontend previously verified. Remaining hosted services and public workflow open. Local evidence storage remains private. |
+| 41 Live lifecycle verification, 42 AI quality evaluation, 43 recovery and security, 44 load testing, 45 monitoring and regression checks | Prior live review and simulated repair are separate. Campus-specific AI benchmark and load tests open. Regression tests cover recovery, authorization and PostgreSQL readiness. |
+| 46 Traditional baseline timing, 47 student usability evidence, 48 submission and documentation | Timing and student evidence open. The GitHub demo and setup are linked from the README. Organizer-compatible video hosting and full deployment remain open. |
+
+No paid services were activated. See [deployment guidance](../deployment.md)
+and the [competition evidence matrix](../../RUBRIC_COVERAGE.md). The ranking
+fixture measures a deliberately small synthetic case, with no claim about
+real campus relevance, throughput or the competition score.
+
+### Campus usability protocol
+
+Recruit consenting student volunteers and use two synthetic scenarios, such as
+a damaged chair and a Wi-Fi outage. Have each participant try CampusOS and a
+mock conventional intake using the same issue details and directory. Alternate
+the order. Record time from reading the scenario to approving a correctly
+routed report, department selection, clarification requests, and task
+completion. Use a stopwatch and anonymous participant identifiers. Report the
+sample size, median and range, unsuccessful attempts, and participant
+comments with consent. Keep personal details and real complaints out of the
+exercise. No participant sessions have run for this checkpoint.
+
+Verification for this increment: 535 Pytest tests and 119 Vitest tests passed.
+Ruff, ESLint, TypeScript, the Next.js production build and Alembic schema drift
+checks passed. The two-document retrieval fixture returned the expected first
+result for all three query variants and no results for stop words alone. The
+public frontend and GitHub demo page returned HTTP 200. The public API health
+route returned HTTP 404.

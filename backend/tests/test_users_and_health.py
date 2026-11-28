@@ -1,4 +1,6 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from tests.conftest import csrf_headers, register
 
@@ -7,6 +9,18 @@ def test_health_reports_database_ok(client: TestClient) -> None:
     response = client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_health_reports_database_unavailable(client: TestClient, db: Session, monkeypatch) -> None:
+    def unavailable(*args, **kwargs):
+        raise OperationalError(None, None, RuntimeError("private fixture connection detail"))
+
+    monkeypatch.setattr(db, "execute", unavailable)
+    response = client.get("/api/v1/health")
+    assert response.status_code == 503
+    assert response.json() == {"status": "degraded", "database": "error"}
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_timestamps_are_returned_in_utc(client: TestClient) -> None:

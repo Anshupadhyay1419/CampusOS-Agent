@@ -495,6 +495,26 @@ def test_knowledge_versions_search_and_authorization(client, db):
     )
 
 
+def test_knowledge_ranks_titles_and_treats_operator_words_as_text(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "admin")
+    base = f"/api/v1/campus/{NORTH.id}/knowledge"
+    documents = (
+        ("Radiator procedure", "Ask facilities to inspect the heating equipment."),
+        ("Room checklist", "Check the radiator on the following scheduled visit."),
+    )
+    for title, body in documents:
+        response = client.post(
+            f"{base}/documents", json={"title": title, "body": body}, headers=csrf_headers(client)
+        )
+        assert response.status_code == 201
+    for query in ("radiator", "radiator OR NOT", "How is the radiator inspected?"):
+        response = client.get(base, params={"q": query})
+        assert response.status_code == 200
+        assert response.json()[0]["title"] == documents[0][0]
+    assert client.get(base, params={"q": "the and not"}).json() == []
+
+
 def test_repair_advice_abstains_when_photos_may_show_different_places():
     from app.modules.ai.schemas import ResolutionAssessment
     from app.modules.campus_operations.evidence import _reviewable_assessment

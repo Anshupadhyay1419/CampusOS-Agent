@@ -62,3 +62,10 @@ The M7 migration adds users.notifications_last_seen_seq. It does not remove comp
 ## Before real service
 
 A real email adapter and authenticated inbound delivery, verified official contacts, live AI evaluation, shared rate limiting for multiple processes, operational monitoring, a stricter page CSP and a manual accessibility assessment remain separate release work. This prototype must not claim real delivery or guaranteed resolution. No test suite can guarantee an error-free public service.
+
+### API readiness probe
+
+Use `GET /api/v1/health` for an uncached PostgreSQL readiness check. A healthy
+database returns HTTP 200. A database connection or query failure returns
+HTTP 503 with a generic response and a server-side warning. Check worker and
+Ollama availability separately before declaring the full workflow ready.

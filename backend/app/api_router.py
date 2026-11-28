@@ -1,7 +1,10 @@
 """Every module's router is registered here, under the /api/v1 prefix."""
 
-from fastapi import APIRouter
+import logging
+
+from fastapi import APIRouter, Response
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import DbSession
 from app.modules.ai.router import router as ai_router
@@ -20,16 +23,19 @@ from app.modules.resolutions.router import router as resolutions_router
 from app.modules.users.router import router as users_router
 
 api_router = APIRouter(prefix="/api/v1")
+logger = logging.getLogger(__name__)
 
 
 @api_router.get("/health", tags=["health"])
-def health(db: DbSession) -> dict[str, str]:
+def health(db: DbSession, response: Response) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
     try:
         db.execute(text("SELECT 1"))
-        database = "ok"
-    except Exception:
-        database = "error"
-    return {"status": "ok" if database == "ok" else "degraded", "database": database}
+    except SQLAlchemyError:
+        logger.warning("API readiness check failed for PostgreSQL")
+        response.status_code = 503
+        return {"status": "degraded", "database": "error"}
+    return {"status": "ok", "database": "ok"}
 
 
 api_router.include_router(auth_router)
