@@ -111,7 +111,15 @@ class NoticeRead(DomainContract):
     is_read: bool
 
 
+class RecurringIssue(DomainContract):
+    category: str
+    building: str
+    reports: int
+    open_reports: int
+
+
 class ExplorerRead(DomainContract):
     location_label: str
     categories: dict[str, int]
     statuses: dict[str, int]
+    recurring_issues: list[RecurringIssue] = []

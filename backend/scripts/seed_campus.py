@@ -9,8 +9,13 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.modules.auth.schemas import RegisterRequest
+from app.modules.campus_operations import knowledge
 from app.modules.campus_operations.configuration import publish
-from app.modules.campus_operations.models import CampusMembership, CampusSite
+from app.modules.campus_operations.models import (
+    CampusKnowledgeDocument,
+    CampusMembership,
+    CampusSite,
+)
 from app.modules.routing.contracts import RoutingConfiguration
 from app.modules.users.models import User
 from scripts.campus_demo_data import CATALOG, NORTH, ROUTING, SOUTH
@@ -79,6 +84,34 @@ def seed_campus(db: Session, password: str) -> None:
             )
         )
     db.commit()
+
+    subject = "Demo guidance for furniture and network issues"
+    if (
+        db.scalar(
+            select(CampusKnowledgeDocument.id)
+            .where(
+                CampusKnowledgeDocument.campus_id == NORTH.id,
+                CampusKnowledgeDocument.title == subject,
+            )
+            .limit(1)
+        )
+        is None
+    ):
+        publisher = db.scalar(select(User).where(User.email == "admin@campusos.example"))
+        assert publisher is not None
+        knowledge.publish(
+            db,
+            NORTH.id,
+            publisher.id,
+            knowledge.DocumentInput(
+                title=subject,
+                body=(
+                    "Synthetic guidance for Demo North Campus only. Broken chairs "
+                    "should be inspected by Demo Facilities Management. For Wi-Fi outages, state "
+                    "the hostel and which devices are affected for Demo IT and Network Services."
+                ),
+            ),
+        )
 
 
 def main() -> None:

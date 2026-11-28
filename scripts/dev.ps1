@@ -28,6 +28,7 @@ $Backend = Start-Process -FilePath $Python -WorkingDirectory "$Root\backend" -Ar
     '-m', 'uvicorn', 'app.main:app', '--reload', '--port', $BackendPort
 ) -WindowStyle Hidden -PassThru -RedirectStandardError "$Root\backend\dev-api.log"
 
+$Worker = $null
 $PreviousBackendUrl = $env:BACKEND_URL
 try {
     $Health = $null
@@ -43,6 +44,9 @@ try {
         throw 'CivicPulse API is not ready. Check PostgreSQL, run scripts\setup.ps1 for migrations, and see backend\dev-api.log.'
     }
 
+    $Worker = Start-Process -FilePath $Python -WorkingDirectory "$Root\backend" -ArgumentList @(
+        '-m', 'app.workers.campus_analysis'
+    ) -WindowStyle Hidden -PassThru -RedirectStandardError "$Root\backend\dev-campus-analysis.log"
     $env:BACKEND_URL = $BackendUrl
     Write-Host "Starting frontend on http://localhost:3000 ..." -ForegroundColor Cyan
     Push-Location $Frontend
@@ -53,6 +57,9 @@ try {
     }
 } finally {
     $env:BACKEND_URL = $PreviousBackendUrl
+    if ($Worker -and -not $Worker.HasExited) {
+        taskkill.exe /PID $Worker.Id /T /F | Out-Null
+    }
     if (-not $Backend.HasExited) {
         taskkill.exe /PID $Backend.Id /T /F | Out-Null
     }

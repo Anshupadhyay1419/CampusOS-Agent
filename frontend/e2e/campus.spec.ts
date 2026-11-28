@@ -129,6 +129,17 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await admin.getByLabel("Browse campus locations").selectOption({ label: "Demo Hostel / Demo Floor 1 / Demo Room 101" });
     await expect(admin.getByRole("meter", { name: "Incidents for Furniture damage" })).toBeVisible();
     await capture(admin, "explorer");
+    const guidance = admin.getByRole("region", { name: "Campus knowledge" });
+    await guidance.getByText("Publish guidance", { exact: true }).click();
+    const title = `Synthetic demo guidance ${crypto.randomUUID()}`;
+    await guidance.getByLabel("Document title").fill(title);
+    await guidance.getByLabel("Approved text").fill("Synthetic demo: report damaged chairs to Facilities for inspection. Teakwood test guidance.");
+    await guidance.getByRole("button", { name: "Publish document" }).click();
+    await expect(guidance.getByRole("status").getByText("Document published.")).toBeVisible();
+    await guidance.getByLabel("Search published guidance").fill(title);
+    await guidance.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(guidance.getByText(/Teakwood test guidance/).first()).toBeVisible();
+    await capture(admin, "knowledge");
     await staff.getByRole("button", { name: "Sign out" }).click();
     await expect(staff).toHaveURL(/login\/department/);
     await student.reload();

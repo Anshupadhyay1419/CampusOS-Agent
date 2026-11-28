@@ -52,6 +52,7 @@ export function CampusIncidentDetail({
     mutationFn: (photo: File) => campusApi.addPhoto(incidentPath, photo),
     onSuccess: () => { void evidence.refetch(); },
   });
+  const advice = useMutation({ mutationFn: () => campusApi.repairAdvice(incidentPath) });
   const actions = actionsFor(incident, role);
   const mayUpload = role === "student"
     ? ["triage", "assigned", "in_progress"].includes(incident.status)
@@ -70,6 +71,21 @@ export function CampusIncidentDetail({
         <p className="whitespace-pre-wrap break-words">{incident.approved_complaint.body}</p>
         <p>{incident.department_name ? "Delivered to the internal department queue." : "Received in the internal triage queue."}</p>
       </section>}
+      {role === "student" && incident.status === "awaiting_verification" &&
+        evidence.data?.some((photo) => photo.kind === "report") &&
+        evidence.data.some((photo) => photo.kind === "completion") && <section className="obs-assist">
+          <h3 className="font-semibold">Compare repair photos</h3>
+          <button type="button" className="obs-chip" disabled={advice.isPending} onClick={() => advice.mutate()}>
+            {advice.isPending ? "Comparing photos..." : "Get AI comparison"}
+          </button>
+          {advice.error && <p role="alert">{advice.error.message}</p>}
+          {advice.data && <div role="status">
+            <p>{advice.data.summary}</p>
+            <p>{humanize(advice.data.assessment.toLowerCase())} ? {advice.data.confidence.toLowerCase()} confidence</p>
+            {advice.data.uncertainties.map((message, index) => <p key={index}>{message}</p>)}
+            <p>Review the evidence before confirming or disputing the repair.</p>
+          </div>}
+        </section>}
       <dl className="obs-incident-meta">
         <div><dt className="font-semibold">Department</dt><dd>{incident.department_name ?? "Awaiting manual assignment"}</dd></div>
         <div><dt className="font-semibold">Routing</dt><dd>{humanize(incident.routing_outcome.toLowerCase())} · {incident.policy_version}</dd></div>

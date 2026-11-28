@@ -99,8 +99,11 @@ def test_work_order_lifecycle_isolated_by_campus_department_and_role(client, db)
         _transition(client, url, 3, "propose_completion", note="Chair replaced").json()["status"]
         == "awaiting_verification"
     )
+    assert client.post(f"{url}/repair-advice", headers=csrf_headers(client)).status_code == 404
     assert _transition(client, url, 4, "verify").status_code == 404
     _login(client, "student")
+    assert client.post(f"{url}/repair-advice", headers=csrf_headers(client)).status_code == 409
+    assert client.get(url).json()["status"] == "awaiting_verification"
     assert (
         _transition(client, url, 4, "dispute", note="Seat remains loose").json()["status"]
         == "reopened"
@@ -402,3 +405,109 @@ def test_student_staff_and_admin_sessions_and_csrf_are_independent(client, db):
     assert client.get("/api/v1/auth/me", params=staff).status_code == 401
     for role in ("student", "admin"):
         assert client.get("/api/v1/auth/me", params={"campus_portal": role}).status_code == 200
+
+
+def test_draft_queue_survives_session_reload_and_finishes_with_manual_fallback(client, db):
+    from datetime import datetime, timedelta
+    from uuid import UUID
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.common.time import utc_now
+    from app.integrations.ai_providers.mock_provider import MockAIProvider
+    from app.modules.campus_operations.drafts import run_next_analysis
+    from app.modules.campus_operations.models import CampusReportDraft
+
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}/report-draft"
+    saved = client.put(
+        base,
+        data={"state": json.dumps({"description": "Hostel Wi-Fi is down"})},
+        headers=csrf_headers(client),
+    ).json()
+    endpoint = f"{base}/{saved['id']}/analysis-jobs"
+    assert (
+        client.post(
+            endpoint, params={"updated_at": saved["updated_at"]}, headers=csrf_headers(client)
+        ).status_code
+        == 202
+    )
+    first = client.get(base).json()
+    assert first["job"]["status"] == "queued"
+    duplicate = client.post(
+        endpoint, params={"updated_at": saved["updated_at"]}, headers=csrf_headers(client)
+    ).json()
+    assert duplicate["id"] == first["job"]["id"]
+    draft = db.get(CampusReportDraft, UUID(saved["id"]))
+    assert draft is not None
+    draft.state = {
+        **draft.state,
+        "job": {
+            **first["job"],
+            "status": "running",
+            "attempts": 1,
+            "available_at": (utc_now() - timedelta(seconds=2)).isoformat(),
+        },
+    }
+    draft.updated_at = datetime.fromisoformat(saved["updated_at"])
+    flag_modified(draft, "updated_at")
+    db.commit()
+    assert run_next_analysis(db, MockAIProvider())
+    finished = client.get(base).json()
+    assert finished["job"]["status"] == "failed"
+    assert finished["job"]["attempts"] == 2
+    assert finished["updated_at"] == saved["updated_at"]
+    _login(client, "facilities")
+    assert client.delete(endpoint, headers=csrf_headers(client)).status_code == 404
+
+
+def test_knowledge_versions_search_and_authorization(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}/knowledge"
+    data = {
+        "title": "Fixture chair repair",
+        "body": "Report a broken chair to Facilities staff for an inspection.",
+    }
+    assert (
+        client.post(f"{base}/documents", json=data, headers=csrf_headers(client)).status_code == 404
+    )
+    _login(client, "admin")
+    first = client.post(f"{base}/documents", json=data, headers=csrf_headers(client))
+    assert first.status_code == 201, first.text
+    second = client.post(f"{base}/documents", json=data, headers=csrf_headers(client)).json()
+    assert second["version"] == 2
+    assert [
+        item["version"]
+        for item in client.get(base, params={"q": "chair"}).json()
+        if item["title"] == data["title"]
+    ] == [2]
+    _login(client, "south-student")
+    assert client.get(base, params={"q": "chair"}).status_code == 404
+    _login(client, "admin")
+    assert (
+        client.delete(f"{base}/documents/{second['id']}", headers=csrf_headers(client)).status_code
+        == 204
+    )
+    assert not any(
+        item["title"] == data["title"] for item in client.get(base, params={"q": "chair"}).json()
+    )
+
+
+def test_repair_advice_abstains_when_photos_may_show_different_places():
+    from app.modules.ai.schemas import ResolutionAssessment
+    from app.modules.campus_operations.evidence import _reviewable_assessment
+
+    result = ResolutionAssessment(
+        assessment="NOT_RESOLVED",
+        confidence="HIGH",
+        same_location_likely="UNSURE",
+        visible_changes=[],
+        remaining_problems=["Unreliable claim"],
+        uncertainties=[],
+        summary="The photo may show a different place.",
+    )
+    advice = _reviewable_assessment(result)
+    assert advice.assessment == "CANNOT_DETERMINE"
+    assert advice.remaining_problems == []

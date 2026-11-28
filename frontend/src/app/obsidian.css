@@ -209,3 +209,14 @@
 .obs-explorer-charts meter::-webkit-meter-optimum-value { background:var(--workspace-accent); border-radius:99px; }
 .obs-explorer-charts meter::-moz-meter-bar { background:var(--workspace-accent); border-radius:99px; }
 .obs-queue-layout[data-view="overview"] .obs-requests { order:-1; }
+.obs-knowledge { display:grid; gap:14px; }
+.obs-knowledge h2 { font-size:1.25rem; font-weight:650; }
+.obs-knowledge-search { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; }
+.obs-knowledge-results { display:grid; gap:8px; }
+.obs-knowledge-version { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--workspace-line); }
+.obs-knowledge details form { margin-top:12px; }
+.obs-knowledge .obs-assist { overflow-wrap:anywhere; }
+.obs-complaint-fields details { border:1px solid var(--workspace-line); border-radius:8px; padding:8px 10px; }
+.obs-complaint-fields summary { cursor:pointer; }
+.obs-complaint-fields details ul { padding:6px 0 0 16px; list-style:disc; }
+.obs-analysis-result [role="status"] { color:var(--workspace-accent); }

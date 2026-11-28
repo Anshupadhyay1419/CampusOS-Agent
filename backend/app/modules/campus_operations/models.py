@@ -224,3 +224,16 @@ class CampusReportDraft(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     reporter_id: Mapped[UUID]
     state: Mapped[dict] = mapped_column(JSONB)
     images: Mapped[list[bytes]] = mapped_column(ARRAY(LargeBinary))
+
+
+class CampusKnowledgeDocument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "campus_knowledge_documents"
+    __table_args__ = (UniqueConstraint("campus_id", "title", "version"),)
+
+    campus_id: Mapped[UUID] = mapped_column(ForeignKey("campus_sites.id"))
+    publisher_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(160))
+    version: Mapped[int]
+    body: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+    active: Mapped[bool]

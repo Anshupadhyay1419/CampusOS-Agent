@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { CampusKnowledge } from "@/features/campus/components/campus-knowledge";
 import { campusApi } from "@/features/campus/api";
 import { useHydrationSafeQuery } from "@/lib/hydration";
 
@@ -16,7 +17,7 @@ export function CampusExplorer({ path }: { path: string }) {
     queryKey: ["campus", path, "explorer", location],
     queryFn: () => campusApi.explorer(path, location),
   }));
-  return <section className="campus-panel obs-explorer" aria-label="Campus location intelligence">
+  return <div className="space-y-5"><section className="campus-panel obs-explorer" aria-label="Campus location intelligence">
     <label className="campus-field">Browse campus locations
       <select value={location} onChange={(event) => setLocation(event.target.value)} disabled={catalog.isPending}>
         <option value="">Entire campus</option>
@@ -48,6 +49,17 @@ export function CampusExplorer({ path }: { path: string }) {
           </section>;
         })}
       </div>
+      <section className="obs-assist">
+        <h3 className="font-semibold">Repeat reports in the last 30 days</h3>
+        <p>Reports grouped by issue type and building for review.</p>
+        {explorer.data.recurring_issues.length === 0 ? <p>No groups with two or more reports.</p> :
+          <ul>{explorer.data.recurring_issues.map((item, index) => (
+            <li className="obs-knowledge-version" key={index}>
+              <span>{item.category} &middot; {item.building}</span>
+              <span>{item.reports} reports &middot; {item.open_reports} open</span>
+            </li>
+          ))}</ul>}
+      </section>
     </>}
-  </section>;
+  </section><CampusKnowledge path={path} /></div>;
 }

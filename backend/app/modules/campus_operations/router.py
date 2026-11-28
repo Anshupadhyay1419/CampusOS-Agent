@@ -14,8 +14,9 @@ from app.integrations.ai_providers.factory import get_ai_provider
 from app.integrations.ai_providers.ollama_provider import OllamaProvider
 from app.integrations.storage.base import StorageService
 from app.integrations.storage.factory import get_storage
+from app.modules.ai.schemas import ResolutionAssessment
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.campus_operations import drafts, evidence, perception, service
+from app.modules.campus_operations import drafts, evidence, knowledge, perception, service
 from app.modules.campus_operations.configuration import read_catalog
 from app.modules.campus_operations.schemas import (
     CampusAccess,
@@ -89,6 +90,23 @@ def remove_draft(
 
 
 @router.post(
+    "/{campus_id}/report-draft/{draft_id}/analysis-jobs",
+    response_model=drafts.AnalysisJob,
+    status_code=202,
+    dependencies=[Depends(RateLimit("campus-analysis", times=6, seconds=60))],
+)
+def queue_draft_analysis(
+    campus_id: UUID, draft_id: UUID, updated_at: datetime, user: CurrentUser, db: DbSession
+):
+    return drafts.queue_analysis(db, campus_id, user.id, draft_id, updated_at)
+
+
+@router.delete("/{campus_id}/report-draft/{draft_id}/analysis-jobs", status_code=204)
+def cancel_draft_analysis(campus_id: UUID, draft_id: UUID, user: CurrentUser, db: DbSession):
+    drafts.cancel_analysis(db, campus_id, user.id, draft_id)
+
+
+@router.post(
     "/{campus_id}/report-draft/{draft_id}/analysis",
     response_model=perception.PerceptionRead,
     dependencies=[Depends(RateLimit("campus-analysis", times=6, seconds=60))],
@@ -136,7 +154,7 @@ def analysis_health(campus_id: UUID, user: CurrentUser, db: DbSession, provider:
 
 @router.post(
     "/{campus_id}/draft-language",
-    response_model=perception.DraftLanguage,
+    response_model=perception.DraftLanguageRead,
     dependencies=[Depends(RateLimit("campus-draft", times=6, seconds=60))],
 )
 def draft_language(
@@ -149,7 +167,9 @@ def draft_language(
     decision = service.preview_routing(db, campus_id, user.id, report)
     if decision.requires_manual_triage or decision.recommended_department is None:
         raise BusinessRuleError("Use the standard draft for campus triage.")
-    return perception.draft_language(db, provider, campus_id, user.id, report.description)
+    return perception.draft_language(
+        db, provider, campus_id, user.id, report.description, report.category
+    )
 
 
 @router.get("/{campus_id}/agent-runs", response_model=list[perception.AgentRunRead])
@@ -185,6 +205,30 @@ def mark_notices_read(
 ):
     member = service.require_membership(db, campus_id, user.id)
     service.mark_notices_read(db, member, event_id)
+
+
+@router.get("/{campus_id}/knowledge", response_model=list[knowledge.Citation])
+def search_knowledge(
+    campus_id: UUID, user: CurrentUser, db: DbSession, q: str = Query(min_length=3, max_length=180)
+):
+    return knowledge.retrieve(db, campus_id, user.id, q)
+
+
+@router.get("/{campus_id}/knowledge/documents", response_model=list[knowledge.Citation])
+def knowledge_history(campus_id: UUID, user: CurrentUser, db: DbSession):
+    return knowledge.history(db, campus_id, user.id)
+
+
+@router.post("/{campus_id}/knowledge/documents", response_model=knowledge.Citation, status_code=201)
+def publish_knowledge(
+    campus_id: UUID, user: CurrentUser, db: DbSession, data: knowledge.DocumentInput
+):
+    return knowledge.publish(db, campus_id, user.id, data)
+
+
+@router.delete("/{campus_id}/knowledge/documents/{document_id}", status_code=204)
+def retire_knowledge(campus_id: UUID, document_id: UUID, user: CurrentUser, db: DbSession):
+    knowledge.retire(db, campus_id, user.id, document_id)
 
 
 @router.get("/{campus_id}/explorer", response_model=ExplorerRead)
@@ -243,6 +287,23 @@ def incident(campus_id: UUID, incident_id: UUID, user: CurrentUser, db: DbSessio
 def events(campus_id: UUID, incident_id: UUID, user: CurrentUser, db: DbSession):
     member = service.require_membership(db, campus_id, user.id)
     return service.list_events(db, member, incident_id)
+
+
+@router.post(
+    "/{campus_id}/incidents/{incident_id}/repair-advice",
+    response_model=ResolutionAssessment,
+    dependencies=[Depends(RateLimit("campus-repair-advice", times=4, seconds=60))],
+)
+def repair_advice(
+    campus_id: UUID,
+    incident_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    provider: Provider,
+    storage: Storage,
+):
+    member = service.require_membership(db, campus_id, user.id, Role.STUDENT)
+    return evidence.compare_repair(db, storage, provider, member, incident_id)
 
 
 @router.get("/{campus_id}/incidents/{incident_id}/evidence", response_model=list[EvidenceRead])

@@ -61,12 +61,28 @@ export interface CampusNotice extends Omit<CampusEvent, "version" | "note"> {
   is_read: boolean;
 }
 
+export interface KnowledgeCitation {
+  id: string;
+  title: string;
+  version: number;
+  source_url: string | null;
+  excerpt: string;
+  active: boolean;
+}
+
 export interface DraftFields {
   description: string;
   category: string;
   location: string | null;
   subject: string;
   body: string;
+}
+
+export interface AnalysisJob {
+  id: string;
+  status: "queued" | "running" | "retrying" | "completed" | "failed" | "cancelled";
+  attempts: number;
+  message: string | null;
 }
 
 export interface ReportDraft {
@@ -76,6 +92,7 @@ export interface ReportDraft {
   fields: DraftFields;
   photos: { mime_type: string; checksum: string }[];
   analysis: PerceptionResult | null;
+  job: AnalysisJob | null;
 }
 
 export interface PerceptionResult {
@@ -114,7 +131,13 @@ export const campusApi = {
   enrollStudent: () => api.post<CampusAccess[]>("/campus/enroll-student"),
   explorer: (path: string, location: string) => api.get<{
     location_label: string; categories: Record<string, number>; statuses: Record<string, number>;
+    recurring_issues: { category: string; building: string; reports: number; open_reports: number }[];
   }>(`${path}/explorer${location ? `?location_id=${encodeURIComponent(location)}` : ""}`),
+  knowledge: (path: string, query: string) => api.get<KnowledgeCitation[]>(`${path}/knowledge?q=${encodeURIComponent(query)}`),
+  knowledgeHistory: (path: string) => api.get<KnowledgeCitation[]>(`${path}/knowledge/documents`),
+  publishKnowledge: (path: string, data: { title: string; body: string; source_url: string | null }) =>
+    api.post<KnowledgeCitation>(`${path}/knowledge/documents`, data),
+  retireKnowledge: (path: string, id: string) => api.delete<void>(`${path}/knowledge/documents/${id}`),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
   reportDraft: (path: string) => api.get<ReportDraft | null>(`${path}/report-draft`),
@@ -125,7 +148,9 @@ export const campusApi = {
     return api.put<ReportDraft>(`${path}/report-draft`, body);
   },
   analyzeDraft: (path: string, draft: ReportDraft) =>
-    api.post<PerceptionResult>(`${path}/report-draft/${draft.id}/analysis?updated_at=${encodeURIComponent(draft.updated_at)}`),
+    api.post<AnalysisJob>(`${path}/report-draft/${draft.id}/analysis-jobs?updated_at=${encodeURIComponent(draft.updated_at)}`),
+  cancelAnalysis: (path: string, draftId: string) =>
+    api.delete<void>(`${path}/report-draft/${draftId}/analysis-jobs`),
   removeDraft: (path: string, draft: ReportDraft) =>
     api.delete<void>(`${path}/report-draft/${draft.id}?updated_at=${encodeURIComponent(draft.updated_at)}`),
   draftPhoto: (path: string, draftId: string, index: number) =>
@@ -150,9 +175,12 @@ export const campusApi = {
     files.forEach((file) => body.append("files", file));
     return api.post<Incident>(`${path}/confirmed-incidents`, body);
   },
-  draftLanguage: (path: string, body: object) => api.post<{ requested_resolution: string }>(`${path}/draft-language`, body),
+  draftLanguage: (path: string, body: object) => api.post<{ subject: string; opening: string; requested_resolution: string; closing: string; sources: KnowledgeCitation[] }>(`${path}/draft-language`, body),
   preview: (path: string, body: object) => api.post<RoutingPreview>(`${path}/routing-preview`, body),
   events: (path: string) => api.get<CampusEvent[]>(`${path}/events`),
+  repairAdvice: (path: string) => api.post<{
+    assessment: string; confidence: string; summary: string; visible_changes: string[]; uncertainties: string[];
+  }>(`${path}/repair-advice`),
   evidence: (path: string) => api.get<CampusEvidence[]>(`${path}/evidence`),
   addPhoto: (path: string, photo: File, onProgress?: (percent: number) => void) =>
     uploadFile<CampusEvidence>(`${path}/evidence`, photo, { onProgress }),

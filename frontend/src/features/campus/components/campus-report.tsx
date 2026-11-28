@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BedDouble, Camera, Armchair, Droplet, GraduationCap, Plus as PlusIcon, Shield, Sparkles, Utensils, WashingMachine, Wifi, X, Zap } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { campusApi, type CampusCatalog, type Incident, type PerceptionResult, type ReportDraft } from "@/features/campus/api";
+import { campusApi, type CampusCatalog, type Incident, type ReportDraft } from "@/features/campus/api";
 import { useHydrated, useHydrationSafeQuery } from "@/lib/hydration";
 
 const reportSchema = z.object({
@@ -18,6 +18,10 @@ const reportSchema = z.object({
   description: z.string().trim().min(1, "Describe what happened.").max(5000),
 });
 type ReportForm = z.infer<typeof reportSchema>;
+
+function isProcessing(status?: string) {
+  return status === "queued" || status === "running" || status === "retrying";
+}
 
 function reportPayload(values: ReportForm, catalog: CampusCatalog) {
   const option = catalog.locations.find((item) => item.path.at(-1) === values.location);
@@ -53,12 +57,13 @@ export function CampusReport({
     queryFn: () => campusApi.analysisHealth(path),
     staleTime: 30_000,
   }));
+  const queryClient = useQueryClient();
   const draftKey = ["campus", path, "report-draft"];
   const draft = useHydrationSafeQuery(useQuery({
     queryKey: draftKey,
     queryFn: () => campusApi.reportDraft(path),
+    refetchInterval: ({ state }) => isProcessing(state.data?.job?.status) ? 1500 : false,
   }));
-  const [restoredAnalysis, setRestoredAnalysis] = useState<PerceptionResult | null>(null);
   const [currentDraft, setCurrentDraft] = useState<ReportDraft | null>(null);
   function previewPhoto(file: File) {
     const src = URL.createObjectURL(file);
@@ -76,7 +81,10 @@ export function CampusReport({
         body: editedComplaint?.body ?? "",
       }, files);
     },
-    onSuccess: setCurrentDraft,
+    onSuccess: (stored) => {
+      setCurrentDraft(stored);
+      queryClient.setQueryData(draftKey, stored);
+    },
   });
   const restore = useMutation({
     mutationFn: async (stored: ReportDraft) => {
@@ -89,7 +97,6 @@ export function CampusReport({
     },
     onSuccess: ({ stored, files }) => {
       setCurrentDraft(stored);
-      setRestoredAnalysis(stored.analysis);
       form.reset({
         description: stored.fields.description, category: stored.fields.category,
         location: stored.fields.location ?? "",
@@ -119,7 +126,6 @@ export function CampusReport({
     const additions = items.slice(0, 5 - photos.length).map(previewPhoto);
     const nextPhotos = [...photos, ...additions];
     setPhotos(nextPhotos);
-    setRestoredAnalysis(null);
     setEditedComplaint(null);
     if (!photos.length && additions.length) {
       setStep(1);
@@ -130,11 +136,18 @@ export function CampusReport({
   }
   const analysis = useMutation({
     mutationFn: async (files: File[]) => {
-      setRestoredAnalysis(null);
-      const description = form.getValues("description")?.trim();
+        const description = form.getValues("description")?.trim();
       if (!description && !files.length) throw new Error("Attach a photo or describe the issue.");
       const stored = await save.mutateAsync(files);
-      return campusApi.analyzeDraft(path, stored);
+      return { stored, job: await campusApi.analyzeDraft(path, stored) };
+    },
+    onSuccess: ({ stored, job }) => {
+      queryClient.setQueryData(draftKey, { ...stored, job });
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: (draftId: string) => campusApi.cancelAnalysis(path, draftId),
+    onSuccess: () => { void draft.refetch();
     },
   });
   const preview = useMutation({
@@ -188,7 +201,12 @@ export function CampusReport({
   });
   const errors = form.formState.errors;
   const invalid = Object.values(errors).find(Boolean)?.message;
-  const suggestion = analysis.data?.suggestion ?? restoredAnalysis?.suggestion;
+  const activeDraft = currentDraft?.id === draft.data?.id &&
+    currentDraft?.updated_at === draft.data?.updated_at &&
+    (values.description ?? "") === draft.data?.fields.description ? draft.data : null;
+  const job = activeDraft?.job;
+  const suggestion = activeDraft?.analysis?.suggestion;
+  const processing = analysis.isPending || isProcessing(job?.status);
   const currentPreview = preview.data && preview.data.values.category === values.category
     && preview.data.values.location === values.location
     && preview.data.values.description === values.description?.trim() ? preview.data.result : null;
@@ -201,8 +219,8 @@ export function CampusReport({
   const locationLabel = catalog.locations.find((item) => item.path.at(-1) === values.location)?.label;
   const recipient = currentPreview?.recommended_department?.name ?? "Campus Operations";
   const complaint = currentPreview && (editedComplaint ?? {
-    subject: `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
-    body: `Dear ${recipient} Team,\n\nI would like to report the following issue at ${locationLabel}.\n\n${values.description?.trim()}${photos.length ? `\n\nAttached photos: ${photos.length}.` : ""}\n\n${draftLanguage.data?.requested_resolution ?? "Please review the issue and arrange appropriate follow-up."}\n\nThank you.`,
+    subject: draftLanguage.data?.subject ?? `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
+    body: `Dear ${recipient} Team,\n\n${draftLanguage.data?.opening ?? "I would like to report a campus issue."}\n\nConfirmed location: ${locationLabel}.\n\n${values.description?.trim()}${photos.length ? `\n\nAttached photos: ${photos.length}.` : ""}\n\n${draftLanguage.data?.requested_resolution ?? "Please review the issue and arrange appropriate follow-up."}\n\n${draftLanguage.data?.closing ?? "Thank you."}`,
   });
   const readyForReview = !!values.description?.trim() && !!values.category && !!values.location;
   return (
@@ -249,8 +267,7 @@ export function CampusReport({
                     photoUrls.current.delete(src);
                     const remaining = photos.filter((item) => item.src !== src);
                     setPhotos(remaining);
-                    setRestoredAnalysis(null);
-                    setEditedComplaint(null);
+                                    setEditedComplaint(null);
                     if (index === 0) {
                       analysis.reset();
                       if (remaining[0]) analysis.mutate(remaining.map(({ file }) => file));
@@ -266,7 +283,7 @@ export function CampusReport({
               {photoError && <p role="alert">{photoError}</p>}
               <label className="campus-field" htmlFor="obs-description">What happened?</label>
               <textarea id="obs-description" rows={2} maxLength={5000} placeholder="Add context, or describe an issue without a photo"
-                {...form.register("description", { onChange: () => { analysis.reset(); preview.reset(); setEditedComplaint(null); setRestoredAnalysis(null); } })}
+                {...form.register("description", { onChange: () => { analysis.reset(); preview.reset(); setEditedComplaint(null); } })}
                 aria-invalid={!!errors.description} />
               {step === 0 && <div className="obs-composer-tools">
                 <button type="button" className="obs-chip" disabled={!values.description?.trim()} onClick={() => {
@@ -277,8 +294,11 @@ export function CampusReport({
           {step === 1 && <div className="obs-analysis-result">
           <h3>Review the issue</h3>
           <div className="obs-assist">
-            <button type="button" className="obs-chip" disabled={analysis.isPending || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos.map(({ file }) => file))}><Sparkles size={15} aria-hidden />{analysis.isPending ? "Analyzing..." : "Retry analysis"}</button>
-            {analysis.isPending && <p role="status">Analyzing your description{photos.length ? " and first photo" : ""}...</p>}
+            <button type="button" className="obs-chip" disabled={processing || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos.map(({ file }) => file))}><Sparkles size={15} aria-hidden />{processing ? "Analysis pending" : "Retry analysis"}</button>
+            {processing && <p role="status">{job?.status === "running" ? "Analyzing evidence..." : job?.status === "retrying" ? "Analysis will retry shortly..." : "Waiting for the analysis worker..."}</p>}
+            {isProcessing(job?.status) && currentDraft && <button type="button" className="obs-chip" disabled={cancel.isPending} onClick={() => cancel.mutate(currentDraft.id)}>Cancel analysis</button>}
+            {job?.status === "failed" && <p role="alert">{job.message}</p>}
+            {cancel.error && <p role="alert">{cancel.error.message}</p>}
             {analysis.error && <p role="alert">{analysis.error.message}</p>}
             {suggestion && <div className="obs-suggestion" aria-label="AI suggestion">
               {suggestion.title && <h3>{suggestion.title}</h3>}
@@ -322,13 +342,19 @@ export function CampusReport({
             <div><dt>Evidence</dt><dd>{photos.length} {photos.length === 1 ? "photo" : "photos"}</dd></div>
           </dl>
           {complaint && <div className="obs-complaint-fields">
-            <p>{draftLanguage.isPending ? "Generating a suggested resolution?" : draftLanguage.data && !editedComplaint ? "Draft includes an AI-suggested resolution." : "Review the complaint before sending."}</p>
+            <p>{draftLanguage.isPending ? "Generating a suggested resolution?" : draftLanguage.data && !editedComplaint ? "Draft written with AI assistance." : "Review the complaint before sending."}</p>
+            {!!draftLanguage.data?.sources.length && <details><summary>Campus guidance consulted</summary>
+              <ul>{draftLanguage.data.sources.map((source) => <li key={source.id}>
+                {source.source_url ? <a className="underline" href={source.source_url} rel="noreferrer" target="_blank">{source.title}</a> : source.title}
+                {" "}(version {source.version})
+              </li>)}</ul>
+            </details>}
             <p>Delivery to {currentPreview?.recommended_department ? "the internal department queue" : "the internal administrator triage queue"}.</p>
             <label className="campus-field">Complaint subject
               <input value={complaint.subject} maxLength={200} onChange={(event) => setEditedComplaint({ ...complaint, subject: event.target.value })} />
             </label>
             <label className="campus-field">Complaint body
-              <textarea value={complaint.body} rows={8} maxLength={10000} onChange={(event) => setEditedComplaint({ ...complaint, body: event.target.value })} />
+              <textarea value={complaint.body} rows={6} maxLength={10000} onChange={(event) => setEditedComplaint({ ...complaint, body: event.target.value })} />
             </label>
           </div>}
           {preview.isPending && <p role="status">Checking campus routing...</p>}

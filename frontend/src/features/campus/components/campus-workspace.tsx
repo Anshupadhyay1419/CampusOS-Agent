@@ -208,7 +208,7 @@ function AgentStudio({ path }: { path: string }) {
     {!!runs.data?.length && <ol className="space-y-2">
       {runs.data.map((run) => <li key={run.id}>
         <details className="campus-outline w-full !block">
-          <summary className="cursor-pointer break-words">{run.task.startsWith("campus-complaint-draft") ? "Complaint drafting" : "Perception"} · {run.status} · {run.used_image ? "Photo input" : "Text input"}</summary>
+          <summary className="cursor-pointer break-words">{run.task.startsWith("campus-complaint-draft") ? "Complaint drafting" : run.task.startsWith("campus-verification") ? "Repair verification" : "Perception"} · {run.status} · {run.used_image ? "Photo input" : "Text input"}</summary>
           <dl className="py-2 break-words">
             <dt>Run ID</dt><dd>{run.id}</dd>
             <dt>Model</dt><dd>{run.provider} · {run.model}</dd>

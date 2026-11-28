@@ -1,11 +1,13 @@
 import hashlib
 import json
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.common.time import utc_now
 from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
 from app.integrations.storage.base import StorageService
@@ -28,6 +30,7 @@ from app.modules.campus_operations.schemas import (
     ExplorerRead,
     IncidentRead,
     NoticeRead,
+    RecurringIssue,
     Role,
     SubmitIncident,
     TransitionCommand,
@@ -244,10 +247,48 @@ def explore(db: Session, campus_id: UUID, user_id: UUID, location_id: UUID | Non
         label = catalog.categories.get(category, category)
         categories[label] = categories.get(label, 0) + count
         statuses[status] = statuses.get(status, 0) + count
+    snapshot, _ = current_configuration(db, campus_id)
+    names = {str(building.id): building.name for building in snapshot.buildings}
+    building_id = CampusIncident.location["building_id"].astext
+    repeat_query = (
+        select(
+            CampusIncident.category,
+            building_id,
+            func.count(),
+            func.count().filter(CampusIncident.status != "resolved"),
+        )
+        .where(
+            CampusIncident.campus_id == campus_id,
+            CampusIncident.created_at >= utc_now() - timedelta(days=30),
+            building_id.is_not(None),
+        )
+        .group_by(CampusIncident.category, building_id)
+        .having(func.count() >= 2)
+        .order_by(func.count().desc(), CampusIncident.category, building_id)
+        .limit(10)
+    )
+    if option:
+        repeat_query = repeat_query.where(
+            *(
+                CampusIncident.location[key].astext == str(identifier)
+                for key, identifier in zip(
+                    ("campus_id", "building_id", "floor_id", "room_id"), option.path, strict=False
+                )
+            )
+        )
     return ExplorerRead(
         location_label=option.label if option else "Entire campus",
         categories=categories,
         statuses=statuses,
+        recurring_issues=[
+            RecurringIssue(
+                category=catalog.categories.get(category, category),
+                building=names.get(building, "Archived building"),
+                reports=count,
+                open_reports=open_count,
+            )
+            for category, building, count, open_count in db.execute(repeat_query)
+        ],
     )
 
 
