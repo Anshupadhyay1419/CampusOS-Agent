@@ -1,6 +1,8 @@
 """Set up synthetic CampusOS accounts on the local development database."""
 
+from argparse import ArgumentParser
 from getpass import getpass
+from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import make_url, select
 from sqlalchemy.orm import Session
@@ -9,16 +11,18 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.modules.auth.schemas import RegisterRequest
-from app.modules.campus_operations import knowledge
+from app.modules.auth.service import EVALUATOR_ACCOUNTS
+from app.modules.campus_operations import knowledge, service
 from app.modules.campus_operations.configuration import publish
 from app.modules.campus_operations.models import (
     CampusKnowledgeDocument,
     CampusMembership,
     CampusSite,
 )
+from app.modules.campus_operations.schemas import SubmitIncident
 from app.modules.routing.contracts import RoutingConfiguration
 from app.modules.users.models import User
-from scripts.campus_demo_data import CATALOG, NORTH, ROUTING, SOUTH
+from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
 
 DEMO_ACCOUNTS = (
     ("student", NORTH.id, None, "student"),
@@ -29,7 +33,7 @@ DEMO_ACCOUNTS = (
 )
 
 
-def seed_campus(db: Session, password: str) -> None:
+def seed_campus(db: Session, password: str, *, evaluator: bool = False) -> None:
     for campus in (NORTH, SOUTH):
         site = db.get(CampusSite, campus.id)
         if site is None:
@@ -52,7 +56,15 @@ def seed_campus(db: Session, password: str) -> None:
             ),
         )
     db.flush()
-    for username, campus_id, slug, role in DEMO_ACCOUNTS:
+    accounts = (
+        tuple(
+            (email.split("@", 1)[0], NORTH.id, "facilities" if role == "staff" else None, role)
+            for email, role in EVALUATOR_ACCOUNTS.items()
+        )
+        if evaluator
+        else DEMO_ACCOUNTS
+    )
+    for username, campus_id, slug, role in accounts:
         email = f"{username}@campusos.example"
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
@@ -97,7 +109,8 @@ def seed_campus(db: Session, password: str) -> None:
         )
         is None
     ):
-        publisher = db.scalar(select(User).where(User.email == "admin@campusos.example"))
+        admin_email = "evaluator-admin@campusos.example" if evaluator else "admin@campusos.example"
+        publisher = db.scalar(select(User).where(User.email == admin_email))
         assert publisher is not None
         knowledge.publish(
             db,
@@ -114,9 +127,44 @@ def seed_campus(db: Session, password: str) -> None:
         )
 
 
+def seed_evaluator(db: Session) -> None:
+    if db.scalar(
+        select(User.id).where(User.email.not_in(EVALUATOR_ACCOUNTS)).limit(1)
+    ) or db.scalar(select(CampusSite.id).where(CampusSite.is_demo.is_(False)).limit(1)):
+        raise ValueError("Evaluator seeding requires a dedicated synthetic database.")
+    seed_campus(db, "CampusOS-Evaluator-2026!", evaluator=True)
+    student = db.scalar(select(User).where(User.email == "evaluator-student@campusos.example"))
+    assert student is not None
+    service.submit(
+        db,
+        NORTH.id,
+        student.id,
+        SubmitIncident(
+            request_id=uuid5(NAMESPACE_URL, "campusos.example/evaluator/demo-chair"),
+            category="furniture-damage",
+            description="Synthetic evaluator example: the seat of a demo hostel chair is cracked.",
+            location=HOSTEL_LOCATION,
+        ),
+    )
+
+
 def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--evaluator", action="store_true")
+    args = parser.parse_args()
     settings = get_settings()
     url = make_url(settings.database_url)
+    if args.evaluator:
+        if (
+            not settings.evaluator_demo
+            or url.database != "campusos_evaluator"
+            or settings.allow_real_submissions
+        ):
+            raise SystemExit("Evaluator seeding requires EVALUATOR_DEMO and campusos_evaluator.")
+        with SessionLocal() as db:
+            seed_evaluator(db)
+        print("Read-only evaluator accounts and an example incident are available.")
+        return
     if (
         settings.app_env != "development"
         or not settings.enable_simulation

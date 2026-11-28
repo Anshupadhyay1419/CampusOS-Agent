@@ -31,6 +31,11 @@ class UnauthenticatedError(AppError):
     code = "UNAUTHENTICATED"
 
 
+class EvaluatorReadOnlyError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "EVALUATOR_READ_ONLY"
+
+
 class CSRFError(AppError):
     status_code = status.HTTP_403_FORBIDDEN
     code = "CSRF_FAILED"

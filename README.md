@@ -12,6 +12,30 @@ CampusOS AI is a Bennett University campus help desk prototype. Students can rep
 
 > **Demo status.** Vercel hosts the landing page and three sign-in screens. The hosted API and worker are pending. Run the full workflow locally with the synthetic campus directory. [Download the 2:30 narrated demo](submission/CampusOS_AI_Demo.mp4).
 
+## Evaluator demo accounts
+
+These public credentials are for a dedicated **read-only synthetic workspace**.
+All three users can view the same example chair repair from their respective
+portals. Evaluator accounts cannot submit reports, alter work orders, change
+routing policies, publish guidance, or update account settings.
+
+| Role | Direct Vercel sign-in | Demo email |
+|---|---|---|
+| Student | [Student sign-in](https://campusos-agent-frontend.vercel.app/login/student) | `evaluator-student@campusos.example` |
+| Department | [Department sign-in](https://campusos-agent-frontend.vercel.app/login/department) | `evaluator-department@campusos.example` |
+| Administrator | [Administrator sign-in](https://campusos-agent-frontend.vercel.app/login/admin) | `evaluator-admin@campusos.example` |
+
+**Public demo password for all three accounts** `CampusOS-Evaluator-2026!`
+
+**Hosted status:** The sign-in pages are published. Authentication requires the
+dedicated demo API and database, which are pending. To use these accounts locally,
+create a fresh PostgreSQL database named `campusos_evaluator`, point the backend
+`DATABASE_URL` to it, and set `EVALUATOR_DEMO=true` and
+`ALLOW_REAL_SUBMISSIONS=false`. From `backend/`, run
+`python -m alembic upgrade head` and `python -m scripts.seed_campus --evaluator`
+in the project environment. Start the app and open the same login paths on
+[localhost:3000](http://localhost:3000/). See the [deployment guide](docs/deployment.md#evaluator-workspace).
+
 ## Three portals, one workflow
 
 | Portal | What you can do |

@@ -69,3 +69,17 @@ Use `GET /api/v1/health` for an uncached PostgreSQL readiness check. A healthy
 database returns HTTP 200. A database connection or query failure returns
 HTTP 503 with a generic response and a server-side warning. Check worker and
 Ollama availability separately before declaring the full workflow ready.
+
+## Evaluator workspace
+
+Use a dedicated FastAPI instance, empty PostgreSQL database named
+`campusos_evaluator`, and separate evidence storage. Keep normal production
+HTTPS cookies and a unique backend secret. Set `EVALUATOR_DEMO=true`,
+`ALLOW_REAL_SUBMISSIONS=false`, and `ENABLE_SIMULATION=false` for hosted use.
+Apply migrations and run `python -m scripts.seed_campus --evaluator` from
+`backend/`. This seeds only synthetic role accounts, guidance and one shared
+sample case. The CLI rejects other database names and existing non-evaluator
+users. Registration is disabled in this mode, and evaluator HTTP sessions
+cannot perform authenticated writes. Point the Vercel `BACKEND_URL` at this
+dedicated instance only after its health endpoint passes. Test all three role
+sign-ins and a denied admin mutation before sharing the evaluator URL.

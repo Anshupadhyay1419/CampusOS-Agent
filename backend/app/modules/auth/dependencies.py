@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from app.core.database import DbSession
-from app.core.errors import CSRFError, UnauthenticatedError
+from app.core.errors import CSRFError, EvaluatorReadOnlyError, UnauthenticatedError
 from app.core.security import is_valid_csrf_token
 from app.modules.auth import service
 from app.modules.auth.cookies import request_portal, session_token_for
@@ -26,6 +26,8 @@ def get_current_user(request: Request, db: DbSession) -> User:
     user = service.get_user_for_session_token(db, token) if token else None
     if user is None:
         raise UnauthenticatedError("Please log in to continue.")
+    if user.email in service.EVALUATOR_ACCOUNTS and request.method not in SAFE_METHODS:
+        raise EvaluatorReadOnlyError("Evaluator accounts can view the synthetic workspace only.")
     db.info["campus_portal"] = request_portal(request)
     return user
 

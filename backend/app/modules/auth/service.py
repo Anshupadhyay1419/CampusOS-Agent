@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.common.time import utc_now
 from app.core.config import get_settings
-from app.core.errors import ConflictError, UnauthenticatedError
+from app.core.errors import ConflictError, EvaluatorReadOnlyError, UnauthenticatedError
 from app.core.security import (
     generate_session_token,
     hash_password,
@@ -22,10 +22,20 @@ from app.modules.users.models import User
 
 # Avoid a database write on every request: only refresh `last_used_at` this often.
 _LAST_USED_UPDATE_INTERVAL = timedelta(minutes=5)
+EVALUATOR_ACCOUNTS = {
+    "evaluator-student@campusos.example": "student",
+    "evaluator-department@campusos.example": "staff",
+    "evaluator-admin@campusos.example": "admin",
+}
 
 
 def register_user(db: Session, data: RegisterRequest) -> User:
-    if user_service.get_user_by_email(db, data.email) is not None:
+    if get_settings().evaluator_demo:
+        raise EvaluatorReadOnlyError("Registration is disabled in the evaluator workspace.")
+    if (
+        data.email in EVALUATOR_ACCOUNTS
+        or user_service.get_user_by_email(db, data.email) is not None
+    ):
         raise ConflictError("An account with this email already exists.")
     try:
         user = user_service.create_user(
@@ -41,7 +51,12 @@ def register_user(db: Session, data: RegisterRequest) -> User:
 def authenticate(db: Session, email: str, password: str) -> User:
     user = user_service.get_user_by_email(db, email)
     password_ok = verify_password(password, user.password_hash if user else None)
-    if user is None or not password_ok or not user.is_active:
+    if (
+        user is None
+        or not password_ok
+        or not user.is_active
+        or (user.email in EVALUATOR_ACCOUNTS) != get_settings().evaluator_demo
+    ):
         # Same message for every case, so attackers can't tell which part was wrong.
         raise UnauthenticatedError("Incorrect email or password.")
     return user

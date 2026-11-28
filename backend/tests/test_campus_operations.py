@@ -9,7 +9,7 @@ from app.integrations.ai_providers.factory import get_ai_provider
 from app.modules.campus_operations.configuration import validate_publication
 from app.modules.routing.contracts import RoutingConfiguration
 from scripts.campus_demo_data import CATALOG, HOSTEL_LOCATION, NORTH, ROUTING, SOUTH
-from scripts.seed_campus import seed_campus
+from scripts.seed_campus import seed_campus, seed_evaluator
 from tests.conftest import csrf_headers, make_image, register
 
 DEMO_PASSWORD = "FixturePassword123"
@@ -392,6 +392,50 @@ def test_explorer_aggregates_catalog_locations_with_admin_scope(client, db):
     ] == {"assigned": 1}
     assert client.get(base, params={"location_id": SOUTH.id}).status_code == 404
     assert client.get(f"/api/v1/campus/{SOUTH.id}/explorer").status_code == 404
+
+
+def test_evaluator_portals_share_only_synthetic_read_only_incident(client, db, monkeypatch):
+    from app.core.config import get_settings
+    from app.modules.auth.service import EVALUATOR_ACCOUNTS
+
+    monkeypatch.setattr(get_settings(), "evaluator_demo", True)
+    seed_evaluator(db)
+    seed_evaluator(db)
+    for email, role in EVALUATOR_ACCOUNTS.items():
+        params = {"campus_portal": role}
+        suffix = "" if role == "student" else f"/{role}"
+        response = client.post(
+            f"/api/v1/auth/login{suffix}",
+            params=params,
+            json={"email": email, "password": "CampusOS-Evaluator-2026!"},
+        )
+        assert response.status_code == 200, response.text
+        workspace = client.get("/api/v1/campus", params=params).json()
+        assert [(entry["campus_id"], entry["role"]) for entry in workspace] == [
+            (str(NORTH.id), role)
+        ]
+        path = f"/api/v1/campus/{NORTH.id}/incidents"
+        incidents = client.get(path, params=params).json()
+        assert len(incidents) == 1
+        assert incidents[0]["description"].startswith("Synthetic evaluator example")
+        assert client.get(f"/api/v1/campus/{SOUTH.id}/incidents", params=params).status_code == 404
+        blocked = client.patch(
+            "/api/v1/users/me",
+            params=params,
+            json={"name": "Modified name"},
+            headers={"X-CSRF-Token": client.cookies[f"cp_csrf_{role}"]},
+        )
+        assert blocked.status_code == 403
+        assert blocked.json()["error"]["code"] == "EVALUATOR_READ_ONLY"
+    assert register(client).status_code == 403
+    blocked = client.post(
+        f"/api/v1/campus/{NORTH.id}/knowledge/documents",
+        params={"campus_portal": "admin"},
+        json={"title": "Demo policy", "body": "A synthetic test of the administrator write guard."},
+        headers={"X-CSRF-Token": client.cookies["cp_csrf_admin"]},
+    )
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "EVALUATOR_READ_ONLY"
 
 
 def test_student_staff_and_admin_sessions_and_csrf_are_independent(client, db):

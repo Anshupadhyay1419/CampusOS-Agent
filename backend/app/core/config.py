@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     # App
     app_env: Literal["development", "test", "production"] = "development"
+    evaluator_demo: bool = False
     log_level: str = "INFO"
     secret_key: str = _INSECURE_DEFAULT_SECRET
 
