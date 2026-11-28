@@ -85,6 +85,14 @@ export interface AnalysisJob {
   message: string | null;
 }
 
+export interface ComplaintWriting {
+  subject: string;
+  opening: string;
+  requested_resolution: string;
+  closing: string;
+  sources: KnowledgeCitation[];
+}
+
 export interface ReportDraft {
   id: string;
   updated_at: string;
@@ -93,6 +101,8 @@ export interface ReportDraft {
   photos: { mime_type: string; checksum: string }[];
   analysis: PerceptionResult | null;
   job: AnalysisJob | null;
+  writing_job: AnalysisJob | null;
+  writing: ComplaintWriting | null;
 }
 
 export interface PerceptionResult {
@@ -138,6 +148,12 @@ export const campusApi = {
   publishKnowledge: (path: string, data: { title: string; body: string; source_url: string | null }) =>
     api.post<KnowledgeCitation>(`${path}/knowledge/documents`, data),
   retireKnowledge: (path: string, id: string) => api.delete<void>(`${path}/knowledge/documents/${id}`),
+  searchIncidents: (path: string, term: string) => api.get<{
+    id: string; category: string; location_label: string; status: string;
+  }[]>(`${path}/search?q=${encodeURIComponent(term)}`),
+  reviewInsights: (path: string, body: object) => api.post<{
+    priority: string; related_building_reports: number | null;
+  }>(`${path}/review-insights`, body),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
   reportDraft: (path: string) => api.get<ReportDraft | null>(`${path}/report-draft`),
@@ -149,6 +165,8 @@ export const campusApi = {
   },
   analyzeDraft: (path: string, draft: ReportDraft) =>
     api.post<AnalysisJob>(`${path}/report-draft/${draft.id}/analysis-jobs?updated_at=${encodeURIComponent(draft.updated_at)}`),
+  queueWriting: (path: string, draft: ReportDraft, report: object) =>
+    api.post<AnalysisJob>(`${path}/report-draft/${draft.id}/writing-jobs?updated_at=${encodeURIComponent(draft.updated_at)}`, report),
   cancelAnalysis: (path: string, draftId: string) =>
     api.delete<void>(`${path}/report-draft/${draftId}/analysis-jobs`),
   removeDraft: (path: string, draft: ReportDraft) =>

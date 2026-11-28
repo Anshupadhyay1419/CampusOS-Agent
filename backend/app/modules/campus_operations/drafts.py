@@ -17,8 +17,9 @@ from app.modules.campus.contracts import DomainContract
 from app.modules.campus_operations import perception
 from app.modules.campus_operations.models import CampusReportDraft
 from app.modules.campus_operations.schemas import Role
-from app.modules.campus_operations.service import require_membership
+from app.modules.campus_operations.service import preview_routing, require_membership
 from app.modules.evidence.image_validation import validate_and_clean_image
+from app.modules.incidents.contracts import IncidentReportInput
 
 LIFETIME = timedelta(days=7)
 
@@ -52,6 +53,8 @@ class DraftRead(DomainContract):
     photos: Annotated[list[DraftPhoto], Field(max_length=5)]
     analysis: perception.PerceptionRead | None = None
     job: AnalysisJob | None = None
+    writing_job: AnalysisJob | None = None
+    writing: perception.DraftLanguageRead | None = None
 
 
 def _owned(campus_id: UUID, user_id: UUID):
@@ -66,7 +69,7 @@ def _read(draft: CampusReportDraft) -> DraftRead:
         id=draft.id,
         updated_at=draft.updated_at,
         expires_at=draft.updated_at + LIFETIME,
-        **draft.state,
+        **{key: value for key, value in draft.state.items() if key != "writing_input"},
     )
 
 
@@ -108,11 +111,19 @@ def save(
         previous.get("fields", {}).get("description") == fields.description
         and previous.get("photos") == photo_metadata
     )
+    prior_fields = previous.get("fields", {})
+    same_review = unchanged and all(
+        prior_fields.get(key) == value
+        for key, value in fields.model_dump(mode="json", include={"category", "location"}).items()
+    )
     draft.state = {
         "fields": fields.model_dump(mode="json"),
         "photos": photo_metadata,
         "analysis": previous.get("analysis") if unchanged else None,
         "job": previous.get("job") if unchanged else None,
+        "writing_job": previous.get("writing_job") if same_review else None,
+        "writing": previous.get("writing") if same_review else None,
+        "writing_input": previous.get("writing_input") if same_review else None,
     }
     draft.images = [image.data for image in images]
     draft.updated_at = utc_now()
@@ -189,18 +200,29 @@ def analyze(
     return result
 
 
-def _job(draft: CampusReportDraft) -> AnalysisJob | None:
-    return AnalysisJob.model_validate(draft.state["job"]) if draft.state.get("job") else None
+JobSlot = Literal["job", "writing_job"]
+
+
+def _job(draft: CampusReportDraft, slot: JobSlot = "job") -> AnalysisJob | None:
+    return AnalysisJob.model_validate(draft.state[slot]) if draft.state.get(slot) else None
 
 
 def _set_job(
-    draft: CampusReportDraft, job: AnalysisJob, result: perception.PerceptionRead | None = None
+    draft: CampusReportDraft,
+    job: AnalysisJob,
+    result: perception.PerceptionRead | perception.DraftLanguageRead | None = None,
+    *,
+    slot: JobSlot = "job",
 ) -> None:
     original_updated_at = draft.updated_at
     draft.state = {
         **draft.state,
-        "job": job.model_dump(mode="json"),
-        **({"analysis": result.model_dump(mode="json")} if result else {}),
+        slot: job.model_dump(mode="json"),
+        **(
+            {("analysis" if slot == "job" else "writing"): result.model_dump(mode="json")}
+            if result
+            else {}
+        ),
     }
     # A workflow checkpoint is independent of the student's edit revision.
     draft.updated_at = original_updated_at
@@ -234,9 +256,65 @@ def queue_analysis(
     return job
 
 
-def run_next_analysis(db: Session, provider: AIProvider) -> bool:
+def queue_writing(
+    db: Session,
+    campus_id: UUID,
+    user_id: UUID,
+    draft_id: UUID,
+    updated_at: datetime,
+    report: IncidentReportInput,
+) -> AnalysisJob:
+    require_membership(db, campus_id, user_id, Role.STUDENT, lock=True)
+    draft = db.scalar(
+        _owned(campus_id, user_id)
+        .where(
+            CampusReportDraft.id == draft_id,
+            CampusReportDraft.updated_at > utc_now() - LIFETIME,
+        )
+        .options(defer(CampusReportDraft.images))
+        .with_for_update()
+    )
+    if draft is None:
+        raise NotFoundError("Report draft not found.")
+    fields = DraftInput.model_validate(draft.state["fields"])
+    if (
+        draft.updated_at != updated_at
+        or fields.category != report.category
+        or fields.description.strip() != report.description.strip()
+        or fields.location != report.location.path[-1]
+    ):
+        raise ConflictError("The saved draft changed. Review the latest details.")
+    decision = preview_routing(db, campus_id, user_id, report)
+    if decision.recommended_department is None or decision.requires_manual_triage:
+        raise BusinessRuleError("Use the standard draft for campus triage.")
+    data = {
+        "report": report.model_dump(mode="json"),
+        "policy_version": decision.policy_version,
+        "department_id": str(decision.recommended_department.id),
+    }
+    existing = _job(draft, "writing_job")
+    if (
+        existing
+        and draft.state.get("writing_input") == data
+        and existing.status
+        in {
+            "queued",
+            "running",
+            "retrying",
+            "completed",
+        }
+    ):
+        return existing
+    draft.state = {**draft.state, "writing_input": data, "writing": None}
+    job = AnalysisJob(id=uuid4(), status="queued", available_at=utc_now())
+    _set_job(draft, job, slot="writing_job")
+    db.commit()
+    return job
+
+
+def run_next_analysis(db: Session, provider: AIProvider, *, slot: JobSlot = "job") -> bool:
     now = utc_now()
-    job_state = CampusReportDraft.state["job"]
+    job_state = CampusReportDraft.state[slot]
     draft = db.scalar(
         select(CampusReportDraft)
         .where(
@@ -250,7 +328,7 @@ def run_next_analysis(db: Session, provider: AIProvider) -> bool:
     )
     if draft is None:
         return False
-    job = _job(draft)
+    job = _job(draft, slot)
     assert job is not None
     if job.attempts >= 2:
         _set_job(
@@ -261,6 +339,7 @@ def run_next_analysis(db: Session, provider: AIProvider) -> bool:
                     "message": "Analysis was interrupted. You can report manually.",
                 }
             ),
+            slot=slot,
         )
         db.commit()
         return True
@@ -272,11 +351,28 @@ def run_next_analysis(db: Session, provider: AIProvider) -> bool:
         }
     )
     draft_id, campus_id, user_id = draft.id, draft.campus_id, draft.reporter_id
-    description, images = draft.state["fields"]["description"], draft.images
-    _set_job(draft, job)
+    description = draft.state["fields"]["description"]
+    images = tuple(draft.images) if slot == "job" else ()
+    writing_input = draft.state.get("writing_input")
+    _set_job(draft, job, slot=slot)
     db.commit()
     try:
-        result = perception.analyze(db, provider, campus_id, user_id, description, tuple(images))
+        if slot == "writing_job":
+            report = IncidentReportInput.model_validate(writing_input["report"])
+            decision = preview_routing(db, campus_id, user_id, report)
+            if (
+                decision.recommended_department is None
+                or str(decision.recommended_department.id) != writing_input["department_id"]
+                or decision.policy_version != writing_input["policy_version"]
+            ):
+                raise BusinessRuleError("Campus routing has changed.")
+            result = perception.draft_language(
+                db, provider, campus_id, user_id, report.description, report.category
+            )
+        else:
+            result = perception.analyze(
+                db, provider, campus_id, user_id, description, tuple(images)
+            )
         status, message = "completed", None
     except AIUnavailableError as exc:
         result = None
@@ -298,7 +394,7 @@ def run_next_analysis(db: Session, provider: AIProvider) -> bool:
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if current is not None and _job(current) == job:
+    if current is not None and _job(current, slot) == job:
         final = job.model_copy(
             update={
                 "status": status,
@@ -306,7 +402,7 @@ def run_next_analysis(db: Session, provider: AIProvider) -> bool:
                 "available_at": utc_now() + timedelta(seconds=5),
             }
         )
-        _set_job(current, final, result)
+        _set_job(current, final, result, slot=slot)
         db.commit()
     return True
 

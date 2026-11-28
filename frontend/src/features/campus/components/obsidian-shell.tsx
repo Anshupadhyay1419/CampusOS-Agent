@@ -3,9 +3,11 @@
 import { Bell, Command, LayoutDashboard, Map, List, LogOut, Moon, PanelLeftClose, Plus, Search, Sparkles, Sun } from "lucide-react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
 
-import { rolePath, type Role } from "@/features/campus/api";
+import { useQuery } from "@tanstack/react-query";
+import { useHydrationSafeQuery } from "@/lib/hydration";
+import { campusApi, campusPath, rolePath, type Role } from "@/features/campus/api";
 
 export type CampusView = "overview" | "report" | "requests" | "updates" | "incident" | "explorer";
 
@@ -24,6 +26,12 @@ export function ObsidianShell({
   const [collapsed, setCollapsed] = useState(false);
   const [palette, setPalette] = useState(false);
   const [term, setTerm] = useState("");
+  const searchTerm = useDeferredValue(term.trim());
+  const incidents = useHydrationSafeQuery(useQuery({
+    queryKey: ["campus", campus, role, "search", searchTerm],
+    queryFn: () => campusApi.searchIncidents(campusPath(campus), searchTerm),
+    enabled: palette && Boolean(campus) && searchTerm.length >= 3,
+  }));
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -81,11 +89,21 @@ export function ObsidianShell({
           <Dialog.Content className="obs-palette" data-theme={dark ? "dark" : "light"}>
             <Dialog.Title className="sr-only">CampusOS quick navigation</Dialog.Title>
             <Dialog.Description className="sr-only">Find a page available to your role.</Dialog.Description>
-            <input aria-label="Find a page" placeholder="Find a page…" value={term} onChange={(event) => setTerm(event.target.value)} />
+            <input aria-label="Find a page" placeholder="Find a page…" maxLength={100} value={term} onChange={(event) => setTerm(event.target.value)} />
             <ul>{routes.filter((item) => item.title.toLowerCase().includes(term.toLowerCase())).map(({ key, title, icon: Icon, href }) =>
               <li key={key}><Dialog.Close asChild><Link href={href}><Icon size={17} aria-hidden />{title}</Link></Dialog.Close></li>
             )}</ul>
-            {!routes.some((item) => item.title.toLowerCase().includes(term.toLowerCase())) && <p>No matching pages.</p>}
+            {searchTerm.length >= 3 && campus && <section aria-label="Matching incidents">
+              <h2 className="px-2 pt-2 text-sm font-semibold">Incidents</h2>
+              {incidents.isFetching && <p role="status">Searching incidents...</p>}
+              {incidents.error && <p role="alert">{incidents.error.message}</p>}
+              {incidents.data?.length === 0 && <p>No matching incidents.</p>}
+              <ul>{incidents.data?.map((item) => <li key={item.id}>
+                <Dialog.Close asChild><Link href={`${workspaceLink(role, campus, "incident")}&incident=${item.id}`}>
+                  <span><strong>{item.category}</strong><small className="block">{item.location_label}</small></span>
+                </Link></Dialog.Close>
+              </li>)}</ul>
+            </section>}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

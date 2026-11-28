@@ -50,6 +50,7 @@ export function CampusReport({
   const [sensitive, setSensitive] = useState(false);
   const [editedComplaint, setEditedComplaint] = useState<{ subject: string; body: string } | null>(null);
   const [step, setStep] = useState(0);
+  const [useStandardDraft, setUseStandardDraft] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const health = useHydrationSafeQuery(useQuery({
@@ -62,7 +63,8 @@ export function CampusReport({
   const draft = useHydrationSafeQuery(useQuery({
     queryKey: draftKey,
     queryFn: () => campusApi.reportDraft(path),
-    refetchInterval: ({ state }) => isProcessing(state.data?.job?.status) ? 1500 : false,
+    refetchInterval: ({ state }) =>
+      isProcessing(state.data?.job?.status) || isProcessing(state.data?.writing_job?.status) ? 1500 : false,
   }));
   const [currentDraft, setCurrentDraft] = useState<ReportDraft | null>(null);
   function previewPhoto(file: File) {
@@ -104,7 +106,12 @@ export function CampusReport({
       setEditedComplaint(stored.fields.subject || stored.fields.body
         ? { subject: stored.fields.subject, body: stored.fields.body } : null);
       setPhotos(files.map(previewPhoto));
-      setStep(1);
+      if (stored.fields.category && stored.fields.location && stored.fields.description.trim()) {
+        setStep(3);
+        preview.mutate({ restored: stored });
+      } else {
+        setStep(1);
+      }
     },
   });
   const discard = useMutation({
@@ -151,22 +158,38 @@ export function CampusReport({
     },
   });
   const preview = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({ restored }: { restored?: ReportDraft }) => {
       const values = reportSchema.parse(form.getValues());
       const payload = reportPayload(values, catalog);
       const result = await campusApi.preview(path, payload);
-      return { values, result };
+      return { values, result, restored };
     },
-    onSuccess: ({ values, result }) => {
-      if (health.data?.status === "available" && result.recommended_department) draftLanguage.mutate(values);
+    onSuccess: ({ values, result, restored }) => {
+      if (result.outcome !== "INVALID_INPUT") insights.mutate(values);
+      if (result.recommended_department && (health.data?.status === "available" || restored)) {
+        drafting.mutate({ values, restored });
+      }
     },
   });
-  const draftLanguage = useMutation({
-    mutationFn: (values: ReportForm) => campusApi.draftLanguage(path, reportPayload(values, catalog)),
+  const insights = useMutation({
+    mutationFn: (values: ReportForm) => campusApi.reviewInsights(path, reportPayload(values, catalog)),
+  });
+  const drafting = useMutation({
+    mutationFn: async ({ values, restored }: { values: ReportForm; restored?: ReportDraft }) => {
+      const stored = restored ?? await save.mutateAsync(photos.map(({ file }) => file));
+      const job = await campusApi.queueWriting(path, stored, reportPayload(values, catalog));
+      return { stored, job };
+    },
+    onSuccess: ({ stored, job }) => {
+      queryClient.setQueryData(draftKey, {
+        ...stored, writing_job: job,
+        writing: stored.writing_job?.id === job.id ? stored.writing : null,
+      });
+    },
   });
   const submission = useMutation({
     mutationFn: async (values: ReportForm) => {
-      if (!currentPreview || !complaint) throw new Error("Review the complaint before sending.");
+      if (!currentPreview || !complaint || writingPending) throw new Error("Review the complaint before sending.");
       const files = photos.map(({ file }) => file);
       const evidence_sha256 = await Promise.all(files.map(async (file) => {
         const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -210,6 +233,8 @@ export function CampusReport({
   const currentPreview = preview.data && preview.data.values.category === values.category
     && preview.data.values.location === values.location
     && preview.data.values.description === values.description?.trim() ? preview.data.result : null;
+  const writing = useStandardDraft ? null : activeDraft?.writing;
+  const writingPending = !useStandardDraft && (drafting.isPending || isProcessing(activeDraft?.writing_job?.status));
   const shortcuts = [
     ["Hostel", "hostel-maintenance", BedDouble], ["Wi-Fi", "wifi-network", Wifi],
     ["Classroom", "classroom-infrastructure", GraduationCap], ["Furniture", "furniture-damage", Armchair],
@@ -219,8 +244,8 @@ export function CampusReport({
   const locationLabel = catalog.locations.find((item) => item.path.at(-1) === values.location)?.label;
   const recipient = currentPreview?.recommended_department?.name ?? "Campus Operations";
   const complaint = currentPreview && (editedComplaint ?? {
-    subject: draftLanguage.data?.subject ?? `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
-    body: `Dear ${recipient} Team,\n\n${draftLanguage.data?.opening ?? "I would like to report a campus issue."}\n\nConfirmed location: ${locationLabel}.\n\n${values.description?.trim()}${photos.length ? `\n\nAttached photos: ${photos.length}.` : ""}\n\n${draftLanguage.data?.requested_resolution ?? "Please review the issue and arrange appropriate follow-up."}\n\n${draftLanguage.data?.closing ?? "Thank you."}`,
+    subject: writing?.subject ?? `Campus issue report - ${catalog.categories[values.category ?? ""] ?? "Campus issue"}`,
+    body: `Dear ${recipient} Team,\n\n${writing?.opening ?? "I would like to report a campus issue."}\n\nConfirmed location: ${locationLabel}.\n\n${values.description?.trim()}${photos.length ? `\n\nAttached photos: ${photos.length}.` : ""}\n\n${writing?.requested_resolution ?? "Please review the issue and arrange appropriate follow-up."}\n\n${writing?.closing ?? "Thank you."}`,
   });
   const readyForReview = !!values.description?.trim() && !!values.category && !!values.location;
   return (
@@ -249,7 +274,7 @@ export function CampusReport({
         {(step === 0 || step === 1) && (
           <div className={step === 1 ? "obs-analysis-grid" : ""}>
             <div className="obs-report-inputs">
-              {step === 0 && <p className="obs-composer-lead">Upload a photo to check the issue, or describe what happened.</p>}
+              {step === 0 && <p className="obs-composer-lead">Upload a photo for an issue suggestion, or describe what happened.</p>}
               <div className="obs-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
                 event.preventDefault();
                 if (!submission.isPending) addPhotos(event.dataTransfer.files);
@@ -275,7 +300,7 @@ export function CampusReport({
                     }
                     else save.mutate(remaining.map(({ file }) => file));
                   }}><X size={14} aria-hidden /></button>
-                </li>)}</ul> : <Camera size={32} aria-hidden className="obs-drop-icon" />}
+                </li>)}</ul> : <div className="obs-drop-symbol" aria-hidden="true"><Camera size={26} /></div>}
                 <button type="button" className="campus-button" onClick={() => picker.current?.click()}>{photos.length ? "Add photos" : "Upload a photo"}</button>
                 <button type="button" className="obs-chip obs-camera" onClick={() => camera.current?.click()}>Take a photo</button>
                 {!photos.length && <p>Drag a JPEG, PNG or WebP here</p>}
@@ -293,6 +318,7 @@ export function CampusReport({
             </div>
           {step === 1 && <div className="obs-analysis-result">
           <h3>Review the issue</h3>
+            <p className="obs-analysis-note">Check the suggestion and choose the issue type.</p>
           <div className="obs-assist">
             <button type="button" className="obs-chip" disabled={processing || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos.map(({ file }) => file))}><Sparkles size={15} aria-hidden />{processing ? "Analysis pending" : "Retry analysis"}</button>
             {processing && <p role="status">{job?.status === "running" ? "Analyzing evidence..." : job?.status === "retrying" ? "Analysis will retry shortly..." : "Waiting for the analysis worker..."}</p>}
@@ -333,18 +359,15 @@ export function CampusReport({
             <SelectTrigger aria-label="Campus location" className="obs-select"><SelectValue placeholder="Choose campus location" /></SelectTrigger>
             <SelectContent position="popper">{catalog.locations.map(({path,label}) => <SelectItem key={path.at(-1)} value={path.at(-1)!}>{label}</SelectItem>)}</SelectContent>
           </Select>
-          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { draftLanguage.reset(); setStep(3); preview.mutate(); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
+          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { drafting.reset(); insights.reset(); setUseStandardDraft(false); setStep(3); preview.mutate({}); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
         </>}
         {step === 3 && <>
-          <dl className="obs-review">
-            <div><dt>Issue</dt><dd>{values.category && catalog.categories[values.category]}</dd></div>
-            <div><dt>Location</dt><dd>{locationLabel}</dd></div>
-            <div><dt>Evidence</dt><dd>{photos.length} {photos.length === 1 ? "photo" : "photos"}</dd></div>
-          </dl>
+          <div className="obs-review-grid">
           {complaint && <div className="obs-complaint-fields">
-            <p>{draftLanguage.isPending ? "Generating a suggested resolution?" : draftLanguage.data && !editedComplaint ? "Draft written with AI assistance." : "Review the complaint before sending."}</p>
-            {!!draftLanguage.data?.sources.length && <details><summary>Campus guidance consulted</summary>
-              <ul>{draftLanguage.data.sources.map((source) => <li key={source.id}>
+            <p>{writingPending ? isProcessing(activeDraft?.writing_job?.status) ? "Preparing a draft in the background..." : "Saving report for drafting..." : writing && !editedComplaint ? "Draft written with AI assistance." : "Review the complaint before sending."}</p>
+            {writingPending && <button type="button" className="obs-chip justify-self-start" onClick={() => setUseStandardDraft(true)}>Use standard draft now</button>}
+            {!!writing?.sources.length && <details><summary>Campus guidance consulted</summary>
+              <ul>{writing.sources.map((source) => <li key={source.id}>
                 {source.source_url ? <a className="underline" href={source.source_url} rel="noreferrer" target="_blank">{source.title}</a> : source.title}
                 {" "}(version {source.version})
               </li>)}</ul>
@@ -358,13 +381,25 @@ export function CampusReport({
             </label>
           </div>}
           {preview.isPending && <p role="status">Checking campus routing...</p>}
+          {(drafting.error || activeDraft?.writing_job?.status === "failed") && <p role="status">The standard complaint draft is available.</p>}
           {preview.error && <p role="alert">{preview.error.message}</p>}
+          <aside className="obs-review-context" aria-label="Complaint context">
+            {!!photos.length && <Image className="obs-review-photo" src={photos[0].src} alt="First attached photo" width={400} height={225} unoptimized />}
+          <dl className="obs-review">
+            <div><dt>Issue</dt><dd>{values.category && catalog.categories[values.category]}</dd></div>
+            <div><dt>Location</dt><dd>{locationLabel}</dd></div>
+            <div><dt>Evidence</dt><dd>{photos.length} {photos.length === 1 ? "photo" : "photos"}</dd></div>
+          </dl>
           {currentPreview && <div role="status" className="obs-assist">
             <strong>{currentPreview.recommended_department?.name ?? (currentPreview.outcome === "INVALID_INPUT" ? "Check the location" : "Manual triage")}</strong>
             <p>{currentPreview.explanations[0]}</p>
+            {insights.data && <p>{insights.data.priority}</p>}
+            {!!insights.data?.related_building_reports && <p>{insights.data.related_building_reports} similar reports by category in this building over the last 30 days.</p>}
           </div>}
+          </aside>
+          </div>
           <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(2)}>Back</button>
-            <button type="submit" className="campus-button" disabled={draftLanguage.isPending || !complaint || complaint.subject.trim().length < 5 || complaint.body.trim().length < 20 || currentPreview?.outcome === "INVALID_INPUT"}>{submission.isPending ? "Sending..." : "Confirm & Send"}</button>
+            <button type="submit" className="campus-button" disabled={writingPending || !complaint || complaint.subject.trim().length < 5 || complaint.body.trim().length < 20 || currentPreview?.outcome === "INVALID_INPUT"}>{submission.isPending ? "Sending..." : "Confirm & Send"}</button>
           </div>
         </>}
       </fieldset>}

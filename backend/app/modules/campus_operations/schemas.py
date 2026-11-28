@@ -123,3 +123,15 @@ class ExplorerRead(DomainContract):
     categories: dict[str, int]
     statuses: dict[str, int]
     recurring_issues: list[RecurringIssue] = []
+
+
+class IncidentSearchHit(DomainContract):
+    id: UUID
+    category: str
+    location_label: str
+    status: str
+
+
+class ReviewInsights(DomainContract):
+    priority: str
+    related_building_reports: int | None

@@ -63,7 +63,7 @@ function CampusQueue({
   );
   const totals = summary.data;
   return (
-    <div className="campus-workspace-content obs-content" data-student-overview={workspace.role === "student" && view === "overview"}>
+    <div className="campus-workspace-content obs-content" data-student-overview={workspace.role === "student" && view === "overview"} data-admin-overview={workspace.role === "admin" && view === "overview"}>
       {workspace.role === "student" && view === "overview" && (
         <section className="obs-banner" aria-label="Campus overview">
           <Image src="/obsidian/bennett-greater-noida.webp" alt="" fill sizes="(max-width: 760px) 100vw, 1100px" priority />
@@ -199,26 +199,41 @@ function AgentStudio({ path }: { path: string }) {
     queryFn: () => campusApi.agentRuns(path),
     refetchInterval: 12_000,
   }));
-  return <section className="campus-panel space-y-4" aria-label="Recorded agent executions">
+  const [selected, setSelected] = useState<string | null>(null);
+  const current = runs.data?.find((run) => run.id === selected) ?? runs.data?.[0];
+  const taskLabel = (task: string) => task.startsWith("campus-complaint-draft") ? "Complaint drafting" :
+    task.startsWith("campus-verification") ? "Repair verification" : "Perception";
+  return <section className="campus-panel obs-studio" aria-label="Recorded agent executions">
     <header><h2 className="text-xl font-semibold">Execution history</h2>
-      <p className="text-sm">Perception inspects submitted evidence. Complaint drafting suggests a resolution for student review.</p></header>
+      <p className="text-sm">Select a run to see its status, model and timing.</p></header>
     {runs.isPending && <p role="status">Loading executions…</p>}
     {runs.error && <p role="alert">{runs.error.message}</p>}
     {runs.data?.length === 0 && <p>No runs recorded for this campus. Student analysis requests will appear here.</p>}
-    {!!runs.data?.length && <ol className="space-y-2">
-      {runs.data.map((run) => <li key={run.id}>
-        <details className="campus-outline w-full !block">
-          <summary className="cursor-pointer break-words">{run.task.startsWith("campus-complaint-draft") ? "Complaint drafting" : run.task.startsWith("campus-verification") ? "Repair verification" : "Perception"} · {run.status} · {run.used_image ? "Photo input" : "Text input"}</summary>
-          <dl className="py-2 break-words">
-            <dt>Run ID</dt><dd>{run.id}</dd>
-            <dt>Model</dt><dd>{run.provider} · {run.model}</dd>
-            <dt>Started</dt><dd><time dateTime={run.started_at}>{run.started_at}</time></dd>
-            {run.status !== "running" && <><dt>Elapsed</dt><dd>{Math.max(0, Date.parse(run.updated_at) - Date.parse(run.started_at))} ms</dd></>}
-            {run.error_code && <><dt>Error</dt><dd>{run.error_code}</dd></>}
-          </dl>
-        </details>
-      </li>)}
-    </ol>}
+    {!!runs.data?.length && current && <div className="obs-studio-grid">
+      <ol className="obs-run-list" aria-label="Recent runs">
+        {runs.data.map((run) => <li key={run.id}>
+          <button type="button" aria-pressed={current.id === run.id} onClick={() => setSelected(run.id)}>
+            <span><strong>{taskLabel(run.task)}</strong><small>{run.used_image ? "Photo input" : "Text input"}</small></span>
+            <span className="campus-status" data-state={run.status}>{run.status}</span>
+          </button>
+        </li>)}
+      </ol>
+      <section aria-label="Selected run" className="obs-run-detail">
+        <h3>{taskLabel(current.task)}</h3>
+        <ol className="obs-run-timeline" aria-label="Recorded execution milestones">
+          <li><span aria-hidden="true" />Started</li>
+          <li data-state={current.status}><span aria-hidden="true" />{current.status === "running" ? "In progress" : current.status === "succeeded" ? "Completed" : "Failed"}</li>
+        </ol>
+        <dl>
+          <div><dt>Status</dt><dd>{current.status}</dd></div>
+          <div><dt>Model</dt><dd>{current.model} ({current.provider})</dd></div>
+          <div><dt>Started</dt><dd><time dateTime={current.started_at}>{new Date(current.started_at).toLocaleString()}</time></dd></div>
+          {current.status !== "running" && <div><dt>Duration</dt><dd>{(Math.max(0, Date.parse(current.updated_at) - Date.parse(current.started_at)) / 1000).toFixed(1)} s</dd></div>}
+          {current.error_code && <div><dt>Error</dt><dd>{current.error_code}</dd></div>}
+          <div><dt>Run ID</dt><dd>{current.id}</dd></div>
+        </dl>
+      </section>
+    </div>}
   </section>;
 }
 

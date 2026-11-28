@@ -91,3 +91,11 @@ Campus Explorer also shows observed report groups with matching category and bui
 Live Gemma 3 4B in the browser successfully processed a queued damaged-chair photo, restored it across a page refresh, recommended Facilities, and produced an editable complaint with a citation to the seeded guidance. The live walkthrough stopped before delivery. The Playwright regression exercises delivery and recovery separately under the test provider.
 
 Still open: a unified durable LangGraph or equivalent for the complete reporting lifecycle, administrative tool broker, background complaint drafting, semantic clustering and predictive evaluation, institution-authorized external delivery and outbox, policy and staff editors, SLA automation, restricted grievances, clarification/cancellation, broader search and relationship graphs, and the full workflow visualization. The partial queue is a durable Perception workflow, not an eight-agent graph.
+
+## Background review and scoped search
+
+Complaint generation now uses the existing PostgreSQL draft worker alongside Perception. The job is tied to saved report details and the selected recipient and policy version. The worker revalidates routing before inference, and the browser can resume a queued or completed review. The standard draft remains available if the worker or model is unavailable. Submission still requires the student's approval and the existing exact-content, evidence and routing checks.
+
+The command palette searches incident references, categories, descriptions and locations within the current portal's campus, ownership and department scope. The review panel shows a deterministic priority suggestion and a category-and-building count only when at least three reports match within 30 days. These are investigation signals, not semantic clusters or predictions.
+
+The working checkpoint still lacks the unified eight-agent workflow and tool broker, external email outbox, policy and staffing editors, SLA automation, restricted grievances, clarification and cancellation, predictive maintenance, and full relationship and execution graphs.

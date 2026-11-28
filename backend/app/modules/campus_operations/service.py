@@ -3,7 +3,7 @@ import json
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, and_, func, literal, or_, select
+from sqlalchemy import Select, String, and_, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -29,8 +29,10 @@ from app.modules.campus_operations.schemas import (
     EventRead,
     ExplorerRead,
     IncidentRead,
+    IncidentSearchHit,
     NoticeRead,
     RecurringIssue,
+    ReviewInsights,
     Role,
     SubmitIncident,
     TransitionCommand,
@@ -212,6 +214,63 @@ def list_incidents(db: Session, member: CampusMembership, offset: int) -> list[I
             .limit(50)
         )
     ]
+
+
+def search_incidents(db: Session, member: CampusMembership, term: str) -> list[IncidentSearchHit]:
+    term = term.strip()
+    if len(term) < 3:
+        return []
+    rows = db.execute(
+        _scoped_records(member)
+        .where(
+            or_(
+                CampusIncident.description.icontains(term, autoescape=True),
+                CampusIncident.location_label.icontains(term, autoescape=True),
+                CampusIncident.category.icontains(term.replace(" ", "-"), autoescape=True),
+                cast(CampusIncident.id, String).istartswith(term, autoescape=True),
+            )
+        )
+        .order_by(CampusIncident.created_at.desc(), CampusIncident.id)
+        .limit(8)
+    )
+    categories = read_catalog(db, member.campus_id, include_departments=False).categories
+    return [
+        IncidentSearchHit(
+            id=incident.id,
+            category=categories.get(incident.category, incident.category),
+            location_label=incident.location_label,
+            status=incident.status,
+        )
+        for incident, _, _ in rows
+    ]
+
+
+def review_insights(
+    db: Session, campus_id: UUID, user_id: UUID, report: IncidentReportInput
+) -> ReviewInsights:
+    decision = preview_routing(db, campus_id, user_id, report)
+    building = report.location.building_id
+    related = 0
+    if building and decision.outcome != RoutingOutcome.INVALID_INPUT:
+        related = (
+            db.scalar(
+                select(func.count())
+                .select_from(CampusIncident)
+                .where(
+                    CampusIncident.campus_id == campus_id,
+                    CampusIncident.category == report.category,
+                    CampusIncident.location["building_id"].astext == str(building),
+                    CampusIncident.created_at >= utc_now() - timedelta(days=30),
+                )
+            )
+            or 0
+        )
+    return ReviewInsights(
+        priority="Department review requested"
+        if report.severity in {"high", "critical"}
+        else "Standard review",
+        related_building_reports=related if related >= 3 else None,
+    )
 
 
 def status_totals(db: Session, member: CampusMembership) -> dict[str, int]:

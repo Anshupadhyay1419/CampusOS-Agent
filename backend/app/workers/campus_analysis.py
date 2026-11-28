@@ -13,7 +13,9 @@ def main() -> None:
     while True:
         try:
             with SessionLocal() as session:
-                if run_next_analysis(session, get_ai_provider()):
+                provider = get_ai_provider()
+                writing = run_next_analysis(session, provider, slot="writing_job")
+                if run_next_analysis(session, provider) or writing:
                     continue
         except Exception as exc:
             logging.getLogger(__name__).error(

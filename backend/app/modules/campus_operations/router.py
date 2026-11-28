@@ -25,7 +25,9 @@ from app.modules.campus_operations.schemas import (
     EvidenceRead,
     ExplorerRead,
     IncidentRead,
+    IncidentSearchHit,
     NoticeRead,
+    ReviewInsights,
     Role,
     SubmitIncident,
     TransitionCommand,
@@ -153,6 +155,23 @@ def analysis_health(campus_id: UUID, user: CurrentUser, db: DbSession, provider:
 
 
 @router.post(
+    "/{campus_id}/report-draft/{draft_id}/writing-jobs",
+    response_model=drafts.AnalysisJob,
+    status_code=202,
+    dependencies=[Depends(RateLimit("campus-draft", times=6, seconds=60))],
+)
+def queue_writing(
+    campus_id: UUID,
+    draft_id: UUID,
+    updated_at: datetime,
+    user: CurrentUser,
+    db: DbSession,
+    report: IncidentReportInput,
+):
+    return drafts.queue_writing(db, campus_id, user.id, draft_id, updated_at, report)
+
+
+@router.post(
     "/{campus_id}/draft-language",
     response_model=perception.DraftLanguageRead,
     dependencies=[Depends(RateLimit("campus-draft", times=6, seconds=60))],
@@ -175,6 +194,19 @@ def draft_language(
 @router.get("/{campus_id}/agent-runs", response_model=list[perception.AgentRunRead])
 def agent_runs(campus_id: UUID, user: CurrentUser, db: DbSession):
     return perception.list_runs(db, campus_id, user.id)
+
+
+@router.get("/{campus_id}/search", response_model=list[IncidentSearchHit])
+def search_incidents(
+    campus_id: UUID, user: CurrentUser, db: DbSession, q: str = Query(min_length=3, max_length=100)
+):
+    member = service.require_membership(db, campus_id, user.id)
+    return service.search_incidents(db, member, q)
+
+
+@router.post("/{campus_id}/review-insights", response_model=ReviewInsights)
+def review_insights(campus_id: UUID, user: CurrentUser, db: DbSession, report: IncidentReportInput):
+    return service.review_insights(db, campus_id, user.id, report)
 
 
 @router.get("/{campus_id}/summary", response_model=dict[str, int])

@@ -511,3 +511,62 @@ def test_repair_advice_abstains_when_photos_may_show_different_places():
     advice = _reviewable_assessment(result)
     assert advice.assessment == "CANNOT_DETERMINE"
     assert advice.remaining_problems == []
+
+
+def test_writing_queue_uses_saved_fields_and_deduplicates(client, db):
+    from app.integrations.ai_providers.mock_provider import MockAIProvider
+    from app.modules.campus_operations.drafts import run_next_analysis
+
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}"
+    report = {
+        "description": "Broken chair",
+        "category": "furniture-damage",
+        "location": HOSTEL_LOCATION.model_dump(mode="json"),
+    }
+    fields = {
+        "description": report["description"],
+        "category": report["category"],
+        "location": str(HOSTEL_LOCATION.path[-1]),
+    }
+    saved = client.put(
+        f"{base}/report-draft", data={"state": json.dumps(fields)}, headers=csrf_headers(client)
+    ).json()
+    url = f"{base}/report-draft/{saved['id']}/writing-jobs"
+
+    def queue(payload):
+        return client.post(
+            url,
+            json=payload,
+            params={"updated_at": saved["updated_at"]},
+            headers=csrf_headers(client),
+        )
+
+    assert queue({**report, "description": "Different report"}).status_code == 409
+    first = queue(report)
+    assert first.status_code == 202, first.text
+    assert queue(report).json()["id"] == first.json()["id"]
+    assert run_next_analysis(db, MockAIProvider(), slot="writing_job")
+    draft = client.get(f"{base}/report-draft").json()
+    assert draft["writing_job"]["status"] == "failed"
+    assert draft["writing"] is None
+    assert draft["updated_at"] == saved["updated_at"]
+
+
+def test_incident_search_preserves_campus_and_department_scope(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    first = _submit(client, description="Damaged chair with a loose seat").json()
+    endpoint = f"/api/v1/campus/{NORTH.id}/search"
+    for user, expected in (
+        ("student", [first["id"]]),
+        ("facilities", [first["id"]]),
+        ("network", []),
+    ):
+        _login(client, user)
+        response = client.get(endpoint, params={"q": "loose seat"})
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()] == expected
+    _login(client, "south-student")
+    assert client.get(endpoint, params={"q": "loose seat"}).status_code == 404

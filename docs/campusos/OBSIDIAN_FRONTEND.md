@@ -18,3 +18,5 @@ The status distribution uses current counts from the summary API. Agent Studio d
 The aerial photograph shows Bennett University in Greater Noida. Rohitsoniverma published the [original photograph](https://commons.wikimedia.org/wiki/File:BU_DRONE_IMAGE_-2.jpg) dated 22 August 2023 under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The bundled WebP was resized and converted from the original and is distributed under the same license.
 
 The browser-test fixture is a resized copy of [Old chair](https://commons.wikimedia.org/wiki/File:Just-a-broken-chair_hg.jpg) by Hannes Grobe, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+The workspace design uses restrained navy and violet surfaces in dark mode. The student dashboard prioritizes photo upload and keeps text reporting visible. The analysis view pairs evidence with review controls. The administrator overview places the incident queue alongside status counts on wide screens. Agent Studio uses a keyboard-accessible run list and one detail panel.
