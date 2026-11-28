@@ -56,6 +56,11 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await student.locator('input[type="file"][multiple]').setInputFiles("e2e/fixtures/damaged-chair.jpg");
     await expect(student.getByRole("region", { name: "Report an issue" }).getByRole("alert")).toContainText("report manually");
     await capture(student, "analysis");
+    await student.reload();
+    await student.getByRole("button", { name: "Resume saved draft" }).click();
+    await expect(student.getByLabel("What happened?")).toHaveValue(description);
+    await expect(student.getByRole("button", { name: "Remove draft-photo-1.jpg" })).toBeVisible();
+    await capture(student, "resumed-draft");
     await student.getByRole("combobox", { name: "Issue type" }).click();
     await student.getByRole("option", { name: "Furniture damage", exact: true }).click();
     await student.getByRole("button", { name: "Confirm location" }).click();
@@ -119,6 +124,11 @@ test("student reports a chair, staff repair it, and the student confirms", async
     await admin.getByRole("link", { name: "Agent Studio" }).click();
     await expect(admin.getByRole("heading", { name: "Execution history" })).toBeVisible();
     await capture(admin, "studio");
+    await admin.getByRole("link", { name: "Campus Explorer" }).click();
+    await expect(admin.getByRole("heading", { name: "Campus Explorer" })).toBeVisible();
+    await admin.getByLabel("Browse campus locations").selectOption({ label: "Demo Hostel / Demo Floor 1 / Demo Room 101" });
+    await expect(admin.getByRole("meter", { name: "Incidents for Furniture damage" })).toBeVisible();
+    await capture(admin, "explorer");
   } finally {
     await Promise.all([staff.close(), stranger.close(), admin.close()]);
   }

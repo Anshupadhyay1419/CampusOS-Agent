@@ -109,3 +109,9 @@ class NoticeRead(DomainContract):
     status: str
     created_at: datetime
     is_read: bool
+
+
+class ExplorerRead(DomainContract):
+    location_label: str
+    categories: dict[str, int]
+    statuses: dict[str, int]

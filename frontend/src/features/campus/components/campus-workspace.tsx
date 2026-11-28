@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 
 import { useCurrentUser, useLogout } from "@/features/authentication/hooks";
 import { campusApi, campusPath, portalLogin, rolePath, type CampusAccess, type Role } from "@/features/campus/api";
+import { CampusExplorer } from "@/features/campus/components/campus-explorer";
 import { CampusIncidentDetail } from "@/features/campus/components/campus-incident-detail";
 import { CampusReport } from "@/features/campus/components/campus-report";
 import { ObsidianShell, workspaceLink, type CampusView } from "@/features/campus/components/obsidian-shell";
@@ -207,7 +208,7 @@ function AgentStudio({ path }: { path: string }) {
     {!!runs.data?.length && <ol className="space-y-2">
       {runs.data.map((run) => <li key={run.id}>
         <details className="campus-outline w-full !block">
-          <summary className="cursor-pointer break-words">Perception · {run.status} · {run.used_image ? "Text and photo" : "Text"}</summary>
+          <summary className="cursor-pointer break-words">{run.task.startsWith("campus-complaint-draft") ? "Complaint drafting" : "Perception"} · {run.status} · {run.used_image ? "Photo input" : "Text input"}</summary>
           <dl className="py-2 break-words">
             <dt>Run ID</dt><dd>{run.id}</dd>
             <dt>Model</dt><dd>{run.provider} · {run.model}</dd>
@@ -221,7 +222,7 @@ function AgentStudio({ path }: { path: string }) {
   </section>;
 }
 
-export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolean }) {
+export function CampusWorkspace({ role, studio, explorer }: { role?: Role; studio?: boolean; explorer?: boolean }) {
   const search = useSearchParams();
   const router = useRouter();
   const campus = search.get("campus");
@@ -256,7 +257,7 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
   const selected = incident && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(incident)
     ? incident : null;
   const tab = search.get("view");
-  const view: CampusView = selected ? "incident" : tab === "updates" || tab === "requests" ||
+  const view: CampusView = explorer ? "explorer" : selected ? "incident" : tab === "updates" || tab === "requests" ||
     (tab === "report" && role === "student") ? tab : "overview";
   return (
     <ObsidianShell role={role ?? alternate?.role ?? "student"} view={view}
@@ -265,7 +266,7 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
       onTheme={() => setDark(!dark)} signingOut={logout.isPending} studio={studio}
       onLogout={() => logout.mutate(undefined, { onSuccess: () => router.replace(role ? portalLogin[role] : "/login") })}>
       <header className="obs-page-header">
-        <h1>{studio ? "Agent Studio" : view === "report" ? "New report" : view === "updates" ? "Notifications" :
+        <h1>{studio ? "Agent Studio" : explorer ? "Campus Explorer" : view === "report" ? "New report" : view === "updates" ? "Notifications" :
           view === "requests" ? (role === "staff" ? "Work orders" : "Incidents") :
           view === "incident" ? "Incident record" :
           workspace?.role === "student" && user.data ? `Welcome, ${user.data.name.split(" ")[0]}` :
@@ -295,7 +296,8 @@ export function CampusWorkspace({ role, studio }: { role?: Role; studio?: boolea
           {search.get("submitted") === "partial" && <p>Some photos could not be saved. You can retry from the incident.</p>}
         </div>
       )}
-      {!studio && role && workspace && <CampusQueue key={workspace.campus_id} workspace={workspace}
+      {explorer && workspace?.role === "admin" && <CampusExplorer key={workspace.campus_id} path={campusPath(workspace.campus_id)} />}
+      {!studio && !explorer && role && workspace && <CampusQueue key={workspace.campus_id} workspace={workspace}
         selected={selected} view={view}
         onSelect={(id, result) => router.push(`${workspaceLink(workspace.role, workspace.campus_id, "incident")}&incident=${id}${result ? `&submitted=${result}` : ''}`)} />}
     </ObsidianShell>

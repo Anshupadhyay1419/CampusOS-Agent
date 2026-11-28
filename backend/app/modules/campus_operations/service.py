@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, InvalidTransitionError, NotFoundError
 from app.integrations.storage.base import StorageService
-from app.modules.campus_operations.configuration import current_configuration
+from app.modules.campus_operations.configuration import current_configuration, read_catalog
 from app.modules.campus_operations.models import (
     CampusIncident,
     CampusIncidentEvent,
@@ -25,6 +25,7 @@ from app.modules.campus_operations.schemas import (
     Action,
     CampusAccess,
     EventRead,
+    ExplorerRead,
     IncidentRead,
     NoticeRead,
     Role,
@@ -211,6 +212,35 @@ def status_totals(db: Session, member: CampusMembership) -> dict[str, int]:
         db.execute(select(incidents.c.status, func.count()).group_by(incidents.c.status))
         .tuples()
         .all()
+    )
+
+
+def explore(db: Session, campus_id: UUID, user_id: UUID, location_id: UUID | None) -> ExplorerRead:
+    require_membership(db, campus_id, user_id, Role.ADMIN)
+    catalog = read_catalog(db, campus_id, include_departments=False)
+    option = next((entry for entry in catalog.locations if entry.path[-1] == location_id), None)
+    if location_id is not None and option is None:
+        raise NotFoundError("Campus explorer location not found.")
+    query = (
+        select(CampusIncident.category, CampusIncident.status, func.count())
+        .where(CampusIncident.campus_id == campus_id)
+        .group_by(CampusIncident.category, CampusIncident.status)
+    )
+    if option:
+        path = zip(("campus_id", "building_id", "floor_id", "room_id"), option.path, strict=False)
+        query = query.where(
+            *(CampusIncident.location[key].astext == str(identifier) for key, identifier in path)
+        )
+    categories: dict[str, int] = {}
+    statuses: dict[str, int] = {}
+    for category, status, count in db.execute(query):
+        label = catalog.categories.get(category, category)
+        categories[label] = categories.get(label, 0) + count
+        statuses[status] = statuses.get(status, 0) + count
+    return ExplorerRead(
+        location_label=option.label if option else "Entire campus",
+        categories=categories,
+        statuses=statuses,
     )
 
 

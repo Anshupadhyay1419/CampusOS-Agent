@@ -88,6 +88,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return data as T;
 }
 
+export async function downloadPrivateFile(path: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new ApiError(response.status, "FILE_UNAVAILABLE", "Could not restore the private photo.");
+  return response.blob();
+}
+
 interface UploadOptions {
   /** Called with a number from 0 to 100 as the file is sent. */
   onProgress?: (percent: number) => void;

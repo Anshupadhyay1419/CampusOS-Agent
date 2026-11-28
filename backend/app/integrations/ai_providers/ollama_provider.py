@@ -48,6 +48,10 @@ class OllamaProvider:
                     if "vision" in json.load(response).get("capabilities", [])
                     else "vision_unsupported"
                 )
+        except TimeoutError:
+            return "timeout"
+        except URLError as exc:
+            return "timeout" if isinstance(exc.reason, TimeoutError) else "unavailable"
         except (OSError, ValueError, KeyError, TypeError):
             return "unavailable"
 

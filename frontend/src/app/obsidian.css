@@ -195,3 +195,16 @@
 .obs-provider-status { display:inline-flex; align-items:center; gap:7px; }
 .obs-provider-status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
 .obs-provider-status:is([data-state="model_missing"],[data-state="vision_unsupported"]) { color:var(--obs-warning); }
+.obs-explorer { display:grid; gap:20px; }
+.obs-explorer h2 { font-size:clamp(1rem,2vw,1.45rem); font-weight:650; }
+.obs-explorer-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; }
+.obs-explorer-charts ul { display:grid; gap:9px; }
+.obs-explorer-charts li { display:grid; grid-template-columns:minmax(0,1fr) minmax(36px,.6fr) auto; align-items:center; gap:10px; text-transform:capitalize; }
+.obs-explorer-charts meter { width:100%; accent-color:var(--workspace-accent); }
+.obs-explorer > .campus-field { max-width:42rem; }
+.obs-explorer-charts > section { padding:16px; }
+.obs-explorer-charts h3 { font-weight:650; margin-bottom:12px; }
+.obs-explorer-charts meter { appearance:none; height:10px; }
+.obs-explorer-charts meter::-webkit-meter-bar { background:var(--workspace-elevated); border:0; border-radius:99px; }
+.obs-explorer-charts meter::-webkit-meter-optimum-value { background:var(--workspace-accent); border-radius:99px; }
+.obs-explorer-charts meter::-moz-meter-bar { background:var(--workspace-accent); border-radius:99px; }

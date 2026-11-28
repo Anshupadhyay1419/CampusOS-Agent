@@ -1,15 +1,16 @@
 "use client";
 
-import { Bell, Command, LayoutDashboard, List, LogOut, Moon, PanelLeftClose, Plus, Search, Sparkles, Sun } from "lucide-react";
+import { Bell, Command, LayoutDashboard, Map, List, LogOut, Moon, PanelLeftClose, Plus, Search, Sparkles, Sun } from "lucide-react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { rolePath, type Role } from "@/features/campus/api";
 
-export type CampusView = "overview" | "report" | "requests" | "updates" | "incident";
+export type CampusView = "overview" | "report" | "requests" | "updates" | "incident" | "explorer";
 
 export function workspaceLink(role: Role, campus: string, view: CampusView) {
+  if (role === "admin" && view === "explorer") return `/admin/explorer?campus=${campus}`;
   return `${rolePath[role]}?campus=${campus}${view === "overview" ? "" : `&view=${view}`}`;
 }
 
@@ -38,6 +39,7 @@ export function ObsidianShell({
     ...(role === "student" ? [{ key: "report", title: "New report", icon: Plus, href: workspaceLink(role, campus, "report") }] : []),
     { key: "requests", title: role === "staff" ? "Work orders" : role === "admin" ? "Campus incidents" : "My requests", icon: List, href: workspaceLink(role, campus, "requests") },
     { key: "updates", title: "Notifications", icon: Bell, href: workspaceLink(role, campus, "updates") },
+    ...(role === "admin" ? [{ key: "explorer", title: "Campus Explorer", icon: Map, href: workspaceLink(role, campus, "explorer") }] : []),
     ...(role === "admin" ? [{ key: "studio", title: "Agent Studio", icon: Sparkles, href: `/studio/agents?campus=${campus}` }] : []),
   ];
   const active = studio ? "studio" : view === "incident" ? "requests" : view;

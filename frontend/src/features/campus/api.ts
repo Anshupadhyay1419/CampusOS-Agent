@@ -1,4 +1,4 @@
-import { api, uploadFile } from "@/lib/api-client";
+import { api, downloadPrivateFile, uploadFile } from "@/lib/api-client";
 
 export type Role = "student" | "staff" | "admin";
 export const rolePath: Record<Role, string> = {
@@ -61,6 +61,23 @@ export interface CampusNotice extends Omit<CampusEvent, "version" | "note"> {
   is_read: boolean;
 }
 
+export interface DraftFields {
+  description: string;
+  category: string;
+  location: string | null;
+  subject: string;
+  body: string;
+}
+
+export interface ReportDraft {
+  id: string;
+  updated_at: string;
+  expires_at: string;
+  fields: DraftFields;
+  photos: { mime_type: string; checksum: string }[];
+  analysis: PerceptionResult | null;
+}
+
 export interface PerceptionResult {
   run_id: string;
   suggestion: {
@@ -95,8 +112,24 @@ export const campusPath = (campusId: string) => `/campus/${campusId}`;
 export const campusApi = {
   workspaces: () => api.get<CampusAccess[]>("/campus"),
   enrollStudent: () => api.post<CampusAccess[]>("/campus/enroll-student"),
+  explorer: (path: string, location: string) => api.get<{
+    location_label: string; categories: Record<string, number>; statuses: Record<string, number>;
+  }>(`${path}/explorer${location ? `?location_id=${encodeURIComponent(location)}` : ""}`),
   summary: (path: string) => api.get<Record<string, number>>(`${path}/summary`),
   agentRuns: (path: string) => api.get<AgentRun[]>(`${path}/agent-runs`),
+  reportDraft: (path: string) => api.get<ReportDraft | null>(`${path}/report-draft`),
+  saveReportDraft: (path: string, fields: DraftFields, files: File[]) => {
+    const body = new FormData();
+    body.set("state", JSON.stringify(fields));
+    files.forEach((file) => body.append("files", file));
+    return api.put<ReportDraft>(`${path}/report-draft`, body);
+  },
+  analyzeDraft: (path: string, draft: ReportDraft) =>
+    api.post<PerceptionResult>(`${path}/report-draft/${draft.id}/analysis?updated_at=${encodeURIComponent(draft.updated_at)}`),
+  removeDraft: (path: string, draft: ReportDraft) =>
+    api.delete<void>(`${path}/report-draft/${draft.id}?updated_at=${encodeURIComponent(draft.updated_at)}`),
+  draftPhoto: (path: string, draftId: string, index: number) =>
+    downloadPrivateFile(`${path}/report-draft/${draftId}/evidence/${index}`),
   analysisHealth: (path: string) => api.get<{ status: string; provider: string; model: string }>(`${path}/analysis-health`),
   analyze: (path: string, description: string, photo?: File) => {
     const body = new FormData();

@@ -9,7 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { campusApi, type CampusCatalog, type Incident } from "@/features/campus/api";
+import { campusApi, type CampusCatalog, type Incident, type PerceptionResult, type ReportDraft } from "@/features/campus/api";
 import { useHydrated, useHydrationSafeQuery } from "@/lib/hydration";
 
 const reportSchema = z.object({
@@ -53,6 +53,57 @@ export function CampusReport({
     queryFn: () => campusApi.analysisHealth(path),
     staleTime: 30_000,
   }));
+  const draftKey = ["campus", path, "report-draft"];
+  const draft = useHydrationSafeQuery(useQuery({
+    queryKey: draftKey,
+    queryFn: () => campusApi.reportDraft(path),
+  }));
+  const [restoredAnalysis, setRestoredAnalysis] = useState<PerceptionResult | null>(null);
+  const [currentDraft, setCurrentDraft] = useState<ReportDraft | null>(null);
+  function previewPhoto(file: File) {
+    const src = URL.createObjectURL(file);
+    photoUrls.current.add(src);
+    return { file, src };
+  }
+  const save = useMutation({
+    mutationFn: (files: File[]) => {
+      const fields = form.getValues();
+      return campusApi.saveReportDraft(path, {
+        description: fields.description ?? "",
+        category: fields.category ?? "",
+        location: fields.location || null,
+        subject: editedComplaint?.subject ?? "",
+        body: editedComplaint?.body ?? "",
+      }, files);
+    },
+    onSuccess: setCurrentDraft,
+  });
+  const restore = useMutation({
+    mutationFn: async (stored: ReportDraft) => {
+      const files = await Promise.all(stored.photos.map(async ({ mime_type }, index) => {
+        const blob = await campusApi.draftPhoto(path, stored.id, index);
+        const extension = mime_type === "image/jpeg" ? "jpg" : mime_type.split("/")[1];
+        return new File([blob], `draft-photo-${index + 1}.${extension}`, { type: mime_type });
+      }));
+      return { stored, files };
+    },
+    onSuccess: ({ stored, files }) => {
+      setCurrentDraft(stored);
+      setRestoredAnalysis(stored.analysis);
+      form.reset({
+        description: stored.fields.description, category: stored.fields.category,
+        location: stored.fields.location ?? "",
+      });
+      setEditedComplaint(stored.fields.subject || stored.fields.body
+        ? { subject: stored.fields.subject, body: stored.fields.body } : null);
+      setPhotos(files.map(previewPhoto));
+      setStep(1);
+    },
+  });
+  const discard = useMutation({
+    mutationFn: (stored: ReportDraft) => campusApi.removeDraft(path, stored),
+    onSuccess: () => { void draft.refetch(); },
+  });
   function addPhotos(files: FileList | null) {
     if (!files?.length) return;
     const items = Array.from(files);
@@ -65,22 +116,25 @@ export function CampusReport({
       return;
     }
     setPhotoError(photos.length + items.length > 5 ? "You can attach up to five photos." : "");
-    const additions = items.slice(0, 5 - photos.length).map((file) => {
-      const src = URL.createObjectURL(file);
-      photoUrls.current.add(src);
-      return { file, src };
-    });
-    setPhotos((previous) => [...previous, ...additions]);
+    const additions = items.slice(0, 5 - photos.length).map(previewPhoto);
+    const nextPhotos = [...photos, ...additions];
+    setPhotos(nextPhotos);
+    setRestoredAnalysis(null);
+    setEditedComplaint(null);
     if (!photos.length && additions.length) {
       setStep(1);
-      analysis.mutate(additions[0].file);
+      analysis.mutate(nextPhotos.map(({ file }) => file));
+    } else if (additions.length) {
+      save.mutate(nextPhotos.map(({ file }) => file));
     }
   }
   const analysis = useMutation({
-    mutationFn: (photo?: File) => {
+    mutationFn: async (files: File[]) => {
+      setRestoredAnalysis(null);
       const description = form.getValues("description")?.trim();
-      if (!description && !photo) throw new Error("Attach a photo or describe the issue.");
-      return campusApi.analyze(path, description ?? "", photo);
+      if (!description && !files.length) throw new Error("Attach a photo or describe the issue.");
+      const stored = await save.mutateAsync(files);
+      return campusApi.analyzeDraft(path, stored);
     },
   });
   const preview = useMutation({
@@ -117,7 +171,8 @@ export function CampusReport({
       if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
       return campusApi.confirmedSubmit(path, { ...body, request_id: request.current.id }, files);
     },
-    onSuccess: (incident) => {
+    onSuccess: async (incident) => {
+      if (currentDraft) await campusApi.removeDraft(path, currentDraft).catch(() => undefined);
       onSubmitted(incident, false);
       request.current = null;
       form.reset();
@@ -125,6 +180,7 @@ export function CampusReport({
       photoUrls.current.forEach((src) => URL.revokeObjectURL(src));
       photoUrls.current.clear();
       setEditedComplaint(null);
+      setCurrentDraft(null);
       setStep(0);
       analysis.reset();
       preview.reset();
@@ -132,7 +188,7 @@ export function CampusReport({
   });
   const errors = form.formState.errors;
   const invalid = Object.values(errors).find(Boolean)?.message;
-  const suggestion = analysis.data?.suggestion;
+  const suggestion = analysis.data?.suggestion ?? restoredAnalysis?.suggestion;
   const currentPreview = preview.data && preview.data.values.category === values.category
     && preview.data.values.location === values.location
     && preview.data.values.description === values.description?.trim() ? preview.data.result : null;
@@ -158,10 +214,19 @@ export function CampusReport({
         <button type="button" className="obs-chip" aria-expanded={sensitive} onClick={() => setSensitive(!sensitive)}><Shield size={14} aria-hidden /> Privacy</button>
       </header>
       {health.data && <p className="obs-provider-status" data-state={health.data.status}>
-        {{ available: "Vision model available", unavailable: "AI unavailable", model_missing: "Vision model missing", vision_unsupported: "Configured model has no vision support", mock: "Mock demo mode" }[health.data.status] ?? "AI status unknown"}
+        {{ available: "Vision model available", unavailable: "AI unavailable", model_missing: "Vision model missing", vision_unsupported: "Configured model has no vision support", mock: "Mock demo mode", timeout: "AI health check timed out" }[health.data.status] ?? "AI status unknown"}
       </p>}
       {sensitive ? <div className="obs-assist" role="status">For confidential grievances, use your institution&apos;s private support channel. For urgent danger or a medical emergency, seek immediate human assistance.</div> :
-      <fieldset disabled={!hydrated || submission.isPending} className="obs-composer-inner">
+      <fieldset disabled={!hydrated || submission.isPending || save.isPending || restore.isPending} className="obs-composer-inner">
+        {!currentDraft && draft.data && !photos.length && !values.description && (
+          <div className="obs-assist">
+            <p>You have a saved private report.</p>
+            <div className="obs-step-actions">
+              <button type="button" className="obs-chip" disabled={discard.isPending} onClick={() => restore.mutate(draft.data!)}>Resume saved draft</button>
+              <button type="button" className="obs-chip" disabled={discard.isPending} onClick={() => discard.mutate(draft.data!)}>Discard saved draft</button>
+            </div>
+          </div>
+        )}
         {step > 0 && <ol className="obs-steps" aria-label="Report steps">{["Describe", "AI review", "Location", "Submit"].map((label,index) => <li key={label} aria-current={index === step ? "step" : undefined}>{label}</li>)}</ol>}
         {(step === 0 || step === 1) && (
           <div className={step === 1 ? "obs-analysis-grid" : ""}>
@@ -184,10 +249,14 @@ export function CampusReport({
                     photoUrls.current.delete(src);
                     const remaining = photos.filter((item) => item.src !== src);
                     setPhotos(remaining);
+                    setRestoredAnalysis(null);
+                    setEditedComplaint(null);
                     if (index === 0) {
                       analysis.reset();
-                      if (remaining[0]) analysis.mutate(remaining[0].file);
+                      if (remaining[0]) analysis.mutate(remaining.map(({ file }) => file));
+                      else save.mutate([]);
                     }
+                    else save.mutate(remaining.map(({ file }) => file));
                   }}><X size={14} aria-hidden /></button>
                 </li>)}</ul> : <Camera size={32} aria-hidden className="obs-drop-icon" />}
                 <button type="button" className="campus-button" onClick={() => picker.current?.click()}>{photos.length ? "Add photos" : "Upload a photo"}</button>
@@ -197,18 +266,18 @@ export function CampusReport({
               {photoError && <p role="alert">{photoError}</p>}
               <label className="campus-field" htmlFor="obs-description">What happened?</label>
               <textarea id="obs-description" rows={2} maxLength={5000} placeholder="Add context, or describe an issue without a photo"
-                {...form.register("description", { onChange: () => { analysis.reset(); preview.reset(); } })}
+                {...form.register("description", { onChange: () => { analysis.reset(); preview.reset(); setEditedComplaint(null); setRestoredAnalysis(null); } })}
                 aria-invalid={!!errors.description} />
               {step === 0 && <div className="obs-composer-tools">
                 <button type="button" className="obs-chip" disabled={!values.description?.trim()} onClick={() => {
-                  setStep(1); analysis.mutate(undefined);
+                  setStep(1); analysis.mutate([]);
                 }}>Continue with text <ArrowRight size={15} aria-hidden /></button>
               </div>}
             </div>
           {step === 1 && <div className="obs-analysis-result">
           <h3>Review the issue</h3>
           <div className="obs-assist">
-            <button type="button" className="obs-chip" disabled={analysis.isPending || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos[0]?.file)}><Sparkles size={15} aria-hidden />{analysis.isPending ? "Analyzing..." : "Retry analysis"}</button>
+            <button type="button" className="obs-chip" disabled={analysis.isPending || (!photos.length && !values.description?.trim())} onClick={() => analysis.mutate(photos.map(({ file }) => file))}><Sparkles size={15} aria-hidden />{analysis.isPending ? "Analyzing..." : "Retry analysis"}</button>
             {analysis.isPending && <p role="status">Analyzing your description{photos.length ? " and first photo" : ""}...</p>}
             {analysis.error && <p role="alert">{analysis.error.message}</p>}
             {suggestion && <div className="obs-suggestion" aria-label="AI suggestion">
@@ -225,7 +294,7 @@ export function CampusReport({
               }}>Use {catalog.categories[suggestion.category] ?? "Other"}</button>
             </div>}
           </div>
-          <Select value={values.category ?? ""} onValueChange={(value) => form.setValue("category", value, {shouldValidate:true})}>
+          <Select value={values.category ?? ""} onValueChange={(value) => { form.setValue("category", value, {shouldValidate:true}); setEditedComplaint(null); }}>
             <SelectTrigger aria-label="Issue type" className="obs-select"><SelectValue placeholder="Choose issue type" /></SelectTrigger>
             <SelectContent position="popper">{Object.entries(catalog.categories).map(([key,label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
           </Select>
@@ -240,11 +309,11 @@ export function CampusReport({
           </button>
         )}</div>}
         {step === 2 && <>
-          <Select value={values.location ?? ""} onValueChange={(value) => form.setValue("location", value, {shouldValidate:true})}>
+          <Select value={values.location ?? ""} onValueChange={(value) => { form.setValue("location", value, {shouldValidate:true}); setEditedComplaint(null); }}>
             <SelectTrigger aria-label="Campus location" className="obs-select"><SelectValue placeholder="Choose campus location" /></SelectTrigger>
             <SelectContent position="popper">{catalog.locations.map(({path,label}) => <SelectItem key={path.at(-1)} value={path.at(-1)!}>{label}</SelectItem>)}</SelectContent>
           </Select>
-          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { setEditedComplaint(null); draftLanguage.reset(); setStep(3); preview.mutate(); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
+          <div className="obs-step-actions"><button type="button" className="obs-chip" onClick={() => setStep(1)}>Back</button><button type="button" className="campus-button" disabled={!readyForReview} onClick={() => { draftLanguage.reset(); setStep(3); preview.mutate(); }}>Review report <ArrowRight size={15} aria-hidden /></button></div>
         </>}
         {step === 3 && <>
           <dl className="obs-review">
@@ -273,6 +342,14 @@ export function CampusReport({
           </div>
         </>}
       </fieldset>}
+      {!sensitive && (values.description || photos.length > 0) && <div className="obs-step-actions">
+        <button type="button" className="obs-chip" disabled={!hydrated || submission.isPending || analysis.isPending || save.isPending}
+          onClick={() => save.mutate(photos.map(({ file }) => file))}>Save private draft</button>
+        {save.isPending ? <span role="status">Saving private draft...</span> : save.isSuccess && <span>Draft saved</span>}
+      </div>}
+      {save.error && !analysis.error && <p role="alert">{save.error.message}</p>}
+      {restore.error && <p role="alert">{restore.error.message}</p>}
+      {discard.error && <p role="alert">{discard.error.message}</p>}
       {invalid && <p role="alert">{invalid}</p>}
       {submission.error && <p role="alert">{submission.error.message}</p>}
     </form>

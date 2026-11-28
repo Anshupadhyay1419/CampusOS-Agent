@@ -310,3 +310,54 @@ def test_confirmed_report_binds_recipient_and_photo_and_is_idempotent(client, db
     assert send(photo).status_code == 409
     _login(client, "facilities")
     assert client.get(f"{base}/incidents/{ticket['id']}").json()["approved_complaint"]
+
+
+def test_private_draft_restores_validated_evidence_and_requires_ownership(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    base = f"/api/v1/campus/{NORTH.id}/report-draft"
+    original = make_image(with_gps_exif=True)
+    response = client.put(
+        base,
+        data={"state": json.dumps({"description": "Broken chair"})},
+        files={"files": ("chair.jpg", original, "image/jpeg")},
+        headers=csrf_headers(client),
+    )
+    assert response.status_code == 200, response.text
+    draft = response.json()
+    assert client.get(base).json() == draft
+    assert draft["fields"]["description"] == "Broken chair"
+    photo = f"{base}/{draft['id']}/evidence/0"
+    assert client.get(photo).content != original
+    assert client.get(photo).headers["cache-control"] == "private, no-store"
+    assert client.get(f"{base}/{draft['id']}/evidence/1").status_code == 404
+    _login(client, "facilities")
+    assert client.get(base).status_code == 404
+    assert client.get(photo).status_code == 404
+    _login(client, "south-student")
+    assert client.get(photo).status_code == 404
+    _login(client, "student")
+    assert (
+        client.delete(
+            f"{base}/{draft['id']}",
+            params={"updated_at": draft["updated_at"]},
+            headers=csrf_headers(client),
+        ).status_code
+        == 204
+    )
+    assert client.get(base).json() is None
+
+
+def test_explorer_aggregates_catalog_locations_with_admin_scope(client, db):
+    seed_campus(db, DEMO_PASSWORD)
+    _login(client, "student")
+    assert _submit(client).status_code == 201
+    base = f"/api/v1/campus/{NORTH.id}/explorer"
+    assert client.get(base).status_code == 404
+    _login(client, "admin")
+    assert client.get(base).json()["categories"] == {"Furniture damage": 1}
+    assert client.get(base, params={"location_id": HOSTEL_LOCATION.path[-1]}).json()[
+        "statuses"
+    ] == {"assigned": 1}
+    assert client.get(base, params={"location_id": SOUTH.id}).status_code == 404
+    assert client.get(f"/api/v1/campus/{SOUTH.id}/explorer").status_code == 404

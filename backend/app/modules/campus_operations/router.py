@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -14,13 +15,14 @@ from app.integrations.ai_providers.ollama_provider import OllamaProvider
 from app.integrations.storage.base import StorageService
 from app.integrations.storage.factory import get_storage
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.campus_operations import evidence, perception, service
+from app.modules.campus_operations import drafts, evidence, perception, service
 from app.modules.campus_operations.configuration import read_catalog
 from app.modules.campus_operations.schemas import (
     CampusAccess,
     CatalogRead,
     EventRead,
     EvidenceRead,
+    ExplorerRead,
     IncidentRead,
     NoticeRead,
     Role,
@@ -43,6 +45,63 @@ def workspaces(user: CurrentUser, db: DbSession):
 @router.post("/enroll-student", response_model=list[CampusAccess])
 def enroll_student(user: CurrentUser, db: DbSession):
     return service.enroll_demo_student(db, user.id)
+
+
+@router.get("/{campus_id}/report-draft", response_model=drafts.DraftRead | None)
+def get_draft(campus_id: UUID, user: CurrentUser, db: DbSession, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return drafts.get(db, campus_id, user.id)
+
+
+@router.put(
+    "/{campus_id}/report-draft",
+    response_model=drafts.DraftRead,
+    dependencies=[Depends(RateLimit("campus-draft-save", times=20, seconds=60))],
+)
+def save_draft(
+    campus_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    state: Annotated[str, Form(max_length=22000)],
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    try:
+        data = drafts.DraftInput.model_validate_json(state)
+    except ValidationError as exc:
+        raise BusinessRuleError("Check the report draft details.") from exc
+    if files and len(files) > 5:
+        raise BusinessRuleError("A report draft can contain up to five photos.")
+    images = tuple(file.file.read(get_settings().max_upload_bytes + 1) for file in files or ())
+    return drafts.save(db, campus_id, user.id, data, images)
+
+
+@router.get("/{campus_id}/report-draft/{draft_id}/evidence/{index}")
+def read_draft_photo(campus_id: UUID, draft_id: UUID, index: int, user: CurrentUser, db: DbSession):
+    data, mime_type = drafts.photo(db, campus_id, user.id, draft_id, index)
+    return Response(data, media_type=mime_type, headers={"Cache-Control": "private, no-store"})
+
+
+@router.delete("/{campus_id}/report-draft/{draft_id}", status_code=204)
+def remove_draft(
+    campus_id: UUID, draft_id: UUID, updated_at: datetime, user: CurrentUser, db: DbSession
+):
+    drafts.remove(db, campus_id, user.id, draft_id, updated_at)
+
+
+@router.post(
+    "/{campus_id}/report-draft/{draft_id}/analysis",
+    response_model=perception.PerceptionRead,
+    dependencies=[Depends(RateLimit("campus-analysis", times=6, seconds=60))],
+)
+def analyze_draft(
+    campus_id: UUID,
+    draft_id: UUID,
+    updated_at: datetime,
+    user: CurrentUser,
+    db: DbSession,
+    provider: Provider,
+):
+    return drafts.analyze(db, provider, campus_id, user.id, draft_id, updated_at)
 
 
 @router.post(
@@ -126,6 +185,11 @@ def mark_notices_read(
 ):
     member = service.require_membership(db, campus_id, user.id)
     service.mark_notices_read(db, member, event_id)
+
+
+@router.get("/{campus_id}/explorer", response_model=ExplorerRead)
+def explorer(campus_id: UUID, user: CurrentUser, db: DbSession, location_id: UUID | None = None):
+    return service.explore(db, campus_id, user.id, location_id)
 
 
 @router.get("/{campus_id}/catalog", response_model=CatalogRead)

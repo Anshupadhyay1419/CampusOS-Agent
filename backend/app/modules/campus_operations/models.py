@@ -6,11 +6,12 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import TimestampMixin, UUIDPrimaryKeyMixin
@@ -207,3 +208,19 @@ class CampusAgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     used_image: Mapped[bool]
     result: Mapped[dict | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(64))
+
+
+class CampusReportDraft(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "campus_report_drafts"
+    __table_args__ = (
+        UniqueConstraint("campus_id", "reporter_id"),
+        ForeignKeyConstraint(
+            ["campus_id", "reporter_id"],
+            ["campus_memberships.campus_id", "campus_memberships.user_id"],
+        ),
+    )
+
+    campus_id: Mapped[UUID]
+    reporter_id: Mapped[UUID]
+    state: Mapped[dict] = mapped_column(JSONB)
+    images: Mapped[list[bytes]] = mapped_column(ARRAY(LargeBinary))
