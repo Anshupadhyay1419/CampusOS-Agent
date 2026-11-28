@@ -1,84 +1,63 @@
 # CampusOS AI
 
-**From a campus issue photo to a verified repair, in one workspace.**
+**From a campus issue photo to a verified repair.**
 
-Students often have to find separate portals or email addresses for Wi-Fi outages, broken furniture and other campus issues. CampusOS gives students one place to report an issue, helps the responsible department act on it, and keeps the student informed until they confirm the repair.
+CampusOS AI is a Bennett University campus help desk prototype. Students can report a broken chair, a Wi-Fi outage, or another campus issue from one portal. The responsible team gets an internal work order, and the student can track it through repair verification.
 
-![Student portal with photo-first reporting and synthetic campus activity](docs/campusos/screenshots/student-desktop.png)
+[Live frontend preview](https://campusos-agent-frontend.vercel.app) / [Run locally](#run-locally) / [Demo and submission](SUBMISSION.md#demo-video-and-hosting) / [Evaluation evidence](RUBRIC_COVERAGE.md)
 
-[Mobile screenshot](docs/campusos/screenshots/student-mobile.png) | [Live Gemma analysis](docs/campusos/screenshots/gemma-analysis.png) | [Builderthon submission](SUBMISSION.md) | [Evidence matrix](RUBRIC_COVERAGE.md) | [Implementation status](docs/campusos/IMPLEMENTATION_STATUS.md)
+![CampusOS AI student dashboard with photo upload and recent reports](docs/campusos/screenshots/student-desktop.png)
 
-[Hosted frontend preview](https://campusos-agent-frontend.vercel.app) ? [Narrated demo and submission status](SUBMISSION.md#demo-video-and-hosting)
+[Mobile interface](docs/campusos/screenshots/student-mobile.png) / [Recorded Gemma 3 analysis](docs/campusos/screenshots/gemma-analysis.png)
 
-## What works
+> **Demo status.** Vercel hosts the landing page and three sign-in screens. The hosted API and worker are pending. Run the full workflow locally with the synthetic campus directory. The 2:30 narrated video was exported locally, and the submission guide tracks its public link.
 
-1. Upload a photo or describe the issue. Local Gemma 3 4B suggests an issue category and describes visible evidence.
-2. Confirm the category and location. Versioned campus policies select an eligible department or send uncertain matches to administrator triage.
-3. Review a complaint informed by campus guidance. Edit the message and explicitly approve its exact contents before sending.
-4. The department receives an internal work order. Staff acknowledge it, request clarification if needed, and attach completion evidence.
-5. The student can compare repair photos with AI assistance, then confirm the repair or reopen the issue. Reports can be cancelled before work is accepted.
+## Three portals, one workflow
 
-Each role has an independent browser session. Administrator tools include scoped search, campus guidance, versioned routing configuration and Agent Studio.
+| Portal | What you can do |
+|---|---|
+| **Student** | Upload a photo or describe the issue, confirm the campus location, edit and approve the complaint, track updates, and confirm or reopen the repair. Cancel before staff accept the work. |
+| **Department** | Open assigned incidents, acknowledge and start work, ask the student for clarification, and attach completion evidence for verification. |
+| **Administrator** | Triage unmatched incidents, inspect trends and asset history in Campus Explorer, publish campus guidance, preview and update routing policies, and inspect actual execution records in Agent Studio. |
+
+The three portals keep separate browser sessions. Campus membership, department scope, and evidence access are checked on the server.
+
+## How AI and routing work
+
+1. **Analyze the report.** Ollama runs Gemma 3 4B locally. Photo analysis suggests a category and describes visible evidence. The student reviews the suggestion and confirms the location.
+2. **Check routing and retrieve guidance.** Versioned rules select an eligible department or send the case to administrator triage. The review worker checks related reports and priority, retrieves relevant active guidance from PostgreSQL, and attaches citations to the editable draft.
+3. **Approve and deliver.** Student approval binds the exact message, evidence, and routing policy version. The backend creates the internal incident and work order idempotently.
+4. **Verify the repair.** Staff submit completion evidence. The model can offer an advisory comparison and abstain when evidence is uncertain. The student confirms the repair or reopens the incident.
+
+**Recovery and observability.** PostgreSQL persists jobs, execution steps, and completed drafts. On retry, the worker checks the route and retrieves current guidance before reusing a draft. Changed citations trigger a fresh draft. Agent Studio shows recorded step dependencies, timings, attempts, and failures. Manual reporting and standard drafting remain available if AI is unavailable.
 
 ## Architecture
 
 ~~~mermaid
 flowchart LR
-    UI[Next.js student, staff and admin portals] --> API[FastAPI scoped endpoints]
-    API --> DB[(PostgreSQL drafts, jobs, policies and work orders)]
-    Worker[Background worker] --> DB
-    Worker --> Ollama[Ollama Gemma 3 4B]
-    API --> Photos[Private evidence storage]
-    API --> Ollama
+    Portals["Next.js<br/>Student / Department / Administrator"] -->|same-origin API| API["FastAPI<br/>Authorization / Policy routing / Approval"]
+    API --> DB[("PostgreSQL<br/>Incidents / Work orders / Guidance / Jobs")]
+    API --> Evidence["Private evidence storage"]
+    Worker["Campus analysis worker<br/>Perception / Review / Drafting"] --> DB
+    Worker --> Evidence
+    Worker --> Model["Ollama / Gemma 3 4B"]
+    API -->|Advisory repair comparison| Model
+    Portals -->|Agent Studio reads recorded runs| API
 ~~~
 
-~~~mermaid
-flowchart TD
-    Photo[Photo or description] --> Perception[Queued Perception]
-    Perception --> Confirm[Student confirms category and location]
-    Confirm --> Route{Policy match}
-    Route -->|Unique| Review[Review worker checks routing, related reports, priority and guidance]
-    Route -->|Ambiguous or unmatched| Manual[Manual triage draft]
-    Review --> Draft[Editable complaint]
-    Manual --> Draft
-    Draft --> Approve[Student approves exact content]
-    Approve --> Deliver[Internal incident and work order or triage]
-    Deliver --> Repair[Staff progress and completion evidence]
-    Repair --> Verify[Optional photo comparison]
-    Verify --> Human[Student confirms repair or reopens]
-~~~
-
-| Responsibility | Implementation |
+| Layer | Stack and source |
 |---|---|
-| Perception | Queued structured image and text inference using Gemma 3 4B. |
-| Investigation | Scoped building/category repeat-report counts. |
-| Priority | Deterministic rules produce advisory review priority. |
-| Knowledge | PostgreSQL lexical retrieval from active versioned campus guidance. Citations appear on the draft. |
-| Resolution | Server-side policy routing and queued AI-assisted drafting. Student approval gates delivery. |
-| Communication | Persisted incident events and scoped in-app notifications. |
-| Verification | Advisory source/completion photo comparison. Low-confidence and uncertain comparisons abstain. |
-| Prediction | Campus Explorer shows observed repeat-report counts. Predictive forecasting remains open. |
-
-Agent Studio displays recorded review steps and timing. PostgreSQL owns the job lease and checkpoint. The worker revalidates routing and can reuse a completed draft after interruption. The reporting lifecycle spans separate execution paths for Perception, review, delivery and verification.
-
-Next.js, React, TypeScript and Tailwind provide the UI. FastAPI, Pydantic and SQLAlchemy enforce API contracts and authorization. PostgreSQL persists scoped membership, policy versions, jobs and work orders. Alembic manages migrations. Ollama serves Gemma locally. See the [API routes](backend/app/modules/campus_operations/router.py), [workflow worker](backend/app/modules/campus_operations/workflow.py) and [database models](backend/app/modules/campus_operations/models.py).
-
-## Repository guide
-
-| Area | Entry points |
-|---|---|
-| Frontend | [Next.js routes](frontend/src/app), [CampusOS UI and API client](frontend/src/features/campus) |
-| Backend | [FastAPI application](backend/app/main.py), [campus domain](backend/app/modules/campus_operations) |
-| AI and background processing | [AI provider adapters](backend/app/integrations/ai_providers), [campus analysis worker](backend/app/workers/campus_analysis.py), [review workflow](backend/app/modules/campus_operations/workflow.py) |
-| Data and deployment | [Alembic migrations](backend/alembic/versions), [deployment notes](docs/deployment.md), [environment template](.env.example) |
-| Verification | [Backend tests](backend/tests), [browser tests](frontend/e2e), [evaluation evidence](RUBRIC_COVERAGE.md) |
-| Design | [CampusOS documentation index](docs/campusos/README.md) |
+| Frontend | Next.js App Router, React, TypeScript, Tailwind CSS. [Portal code](frontend/src/features/campus) |
+| API and authorization | FastAPI, Pydantic, server-side sessions and CSRF. [Campus API](backend/app/modules/campus_operations/router.py) |
+| Persistence | PostgreSQL, SQLAlchemy, Alembic. [Models](backend/app/modules/campus_operations/models.py) / [Migrations](backend/alembic/versions) |
+| AI and retrieval | Ollama, Gemma 3 4B, PostgreSQL full-text retrieval. [Worker](backend/app/workers/campus_analysis.py) / [Review workflow](backend/app/modules/campus_operations/workflow.py) / [Knowledge](backend/app/modules/campus_operations/knowledge.py) |
+| Verification | Pytest, Vitest, Playwright, Ruff, ESLint. [Backend tests](backend/tests) / [Browser tests](frontend/e2e) |
 
 ## Run locally
 
-Install Node.js 20.9+, Python 3.11+, PostgreSQL 16+ and [Ollama](https://ollama.com/). Create a PostgreSQL development database and a separate test database if running tests. Set database connection URLs and a local secret in the root .env. The setup script will create .env with a generated secret when it is absent. See [.env.example](.env.example) and [database setup](docs/development.md).
+Install Node.js 20.9+, Python 3.11+, PostgreSQL 16+, and [Ollama](https://ollama.com/). Create a development database and set `DATABASE_URL` in the repository root `.env`. Use a separate `TEST_DATABASE_URL` for tests. See the [environment template](.env.example) and [database setup guide](docs/development.md).
 
-In PowerShell from the repository root:
+From the repository root on Windows, with Ollama running:
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
@@ -93,28 +72,31 @@ Pop-Location
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1
 ~~~
 
-The launcher starts the frontend, API and analysis worker. Open [localhost:3000](http://localhost:3000/). On macOS/Linux use scripts/setup.sh and scripts/dev.sh, and invoke the backend commands with .venv/bin/python. Use AI_PROVIDER=mock to try the manual fallback. Enable simulation only for local synthetic demonstrations.
+On macOS or Linux, use `bash scripts/setup.sh` and `bash scripts/dev.sh`, export the same environment variables, and run the backend commands with `.venv/bin/python`. Set `AI_PROVIDER=mock` for an offline demo with the manual path. Keep simulation scoped to local synthetic demos.
 
-| Portal | Local synthetic account |
+| Open locally | Seeded demo account |
 |---|---|
-| Student | student@campusos.example |
-| Facilities staff | facilities@campusos.example |
-| Network staff | network@campusos.example |
-| Administrator | admin@campusos.example |
+| [Student portal](http://localhost:3000/login/student) | `student@campusos.example` |
+| [Department portal](http://localhost:3000/login/department) | `facilities@campusos.example` or `network@campusos.example` |
+| [Administrator portal](http://localhost:3000/login/admin) | `admin@campusos.example` |
 
-The seed prompts for the demo password and preserves existing passwords. Open the portals in separate tabs, upload the [licensed damaged-chair photo](frontend/e2e/fixtures/damaged-chair.jpg), confirm the demo hostel room, and review the Facilities recommendation. Send the approved internal complaint, switch to Facilities, and acknowledge and start work. Add completion evidence and request verification. Return to the student tab to inspect updates and make the final decision. Open Agent Studio as admin to inspect the recorded review.
+The seed prompts for a password and preserves existing passwords. For a walkthrough, upload the [damaged-chair fixture](frontend/e2e/fixtures/damaged-chair.jpg), confirm the demo hostel room, and approve the Facilities work order. Open the work order as Facilities staff, add completion evidence, and request verification. Switch back to the student portal to confirm or reopen the incident, then open Agent Studio as the administrator.
 
-## Trust, evidence and limitations
+## Verified evidence
 
-- Campus membership, department scope, student ownership, CSRF and private evidence access are checked on the server.
-- Fixed rules assign recipients. The submission binds the approved message, evidence hashes and routing policy version. Work-order creation is transactional and idempotent.
-- Archived guidance is excluded from retrieval. The model receives source excerpts as untrusted data. Repair comparison remains advisory.
-- The campus directory is synthetic. The Bennett University photo is credited in the [design notes](docs/campusos/OBSIDIAN_FRONTEND.md). The project has no official university deployment.
-- The Builderthon baseline passed 533 backend tests, 119 frontend unit tests, Ruff, ESLint, TypeScript, the production build, and Alembic drift checks. An earlier run passed four desktop/mobile Playwright checks. Live Gemma verified chair analysis, scoped review, a guidance citation and recovery from a fresh DB session. Internal delivery and human repair confirmation were tested separately in the browser.
-- Full eight-agent lifecycle orchestration, external email, SLA escalation, restricted grievances, semantic clustering and predictive accuracy evaluation remain open. CampusOS could reduce time spent finding the right queue and writing reports. Those outcomes have yet to be measured in a campus pilot.
+- **Regression checks:** The Builderthon baseline passed 533 backend tests and 119 frontend tests. The latest workflow checkpoint passed the backend suite, 119 frontend tests, Ruff, ESLint, TypeScript, the production build, and Alembic schema-drift checks.
+- **Live model:** A local Gemma 3 run analyzed a furniture photo, produced a cited draft, and recovered its result from a fresh database session. A regression test checks that changed guidance triggers a fresh draft.
+- **Browser workflow:** Four earlier desktop and mobile Playwright checks passed. Internal delivery and student repair confirmation were exercised separately from the live Gemma run, using simulated providers.
 
-Legacy CivicPulse routes remain available in the same application. See [developer setup](docs/development.md), [legacy architecture](docs/architecture.md) and [CampusOS low-level design](docs/campusos/04_TARGET_LLD.md).
+## Scope and documentation
+
+CampusOS uses a synthetic campus directory. The review workflow is durable, with separate execution paths for photo analysis, delivery, and verification. Campus Explorer reports observed repeat counts. Unified eight-agent orchestration, predictive maintenance, external email, automated SLA escalation, and confidential grievances remain open.
+
+- [Implementation status and 52-task tracker](docs/campusos/IMPLEMENTATION_STATUS.md#excellence-upgrade-checkpoint)
+- [Competition evidence matrix](RUBRIC_COVERAGE.md) and [submission guide](SUBMISSION.md)
+- [CampusOS documentation index](docs/campusos/README.md) and [deployment guide](docs/deployment.md)
+- [Legacy CivicPulse architecture](docs/architecture.md)
 
 ## License and attribution
 
-Copyright (c) 2026 Ansh Upadhyay for his original CampusOS AI contributions, licensed under the [MIT License](LICENSE). Keep applicable copyright, license, and attribution notices when copying, modifying, redistributing, or rebranding the project. See [NOTICE.md](NOTICE.md) for contributor and third-party credits.
+Copyright (c) 2026 Ansh Upadhyay for original CampusOS AI contributions, licensed under the [MIT License](LICENSE). Applicable copyright, license, and attribution notices must be retained when copying, modifying, redistributing, or rebranding the project. See [NOTICE.md](NOTICE.md) for contributor and third-party credits.
